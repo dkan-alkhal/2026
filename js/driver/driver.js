@@ -7,7 +7,7 @@
   DK.staff.start(['driver', 'admin'], (store) => {
     DK.alert.init();
     let orders = [];
-    let sound = false;
+    let sound = DK.alert.isReady();
     const busy = new Set();
 
     const button = (o, next, label, cls = 'btn--accent') =>

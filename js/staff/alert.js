@@ -15,7 +15,8 @@
   let ctx = null;
   let silent = null;
   let wakeLock = null;
-  let ready = false; // تم التفعيل بضغطة
+  let ready = false; // المستخدم فعّل الاستقبال (محفوظ على الجهاز)
+  let live = false; // الصوت يعمل فعلاً الآن (يحتاج لمسة بعد إعادة تحميل الصفحة)
   let ringing = false;
   let sirenTimer = null;
   let titleTimer = null;
@@ -47,11 +48,26 @@
     return silent;
   }
 
+  /* حالة التفعيل تُحفظ على الجهاز، فلا تضيع حين يوقف أندرويد الصفحة أو يعيد تحميلها */
+  const FLAG = `dk-alert-on:${location.pathname.split('/').pop() || 'page'}`;
+  function loadFlag() {
+    try { return window.localStorage.getItem(FLAG) === '1'; } catch (_) { return false; }
+  }
+  function saveFlag(on) {
+    try { if (on) window.localStorage.setItem(FLAG, '1'); else window.localStorage.removeItem(FLAG); } catch (_) { /* تخزين ممنوع */ }
+  }
+
+  ready = loadFlag(); // يُقرأ فوراً حتى قبل تسجيل الدخول
+
   function unlockAudio() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return false;
-    ctx = ctx || new Ctx();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (!ctx) {
+      ctx = new Ctx();
+      // أندرويد قد يوقف الصوت عند الخروج من التطبيق، فنعيده حين يمكن
+      ctx.addEventListener('statechange', () => { if (ctx.state !== 'running' && ready) live = false; });
+    }
+    if (ctx.state !== 'running') { try { ctx.resume(); } catch (_) { /* يحتاج لمسة */ } }
     return true;
   }
 
@@ -61,6 +77,25 @@
       wakeLock = await navigator.wakeLock.request('screen');
       wakeLock.addEventListener('release', () => { wakeLock = null; });
     } catch (_) { /* غير مدعوم أو مرفوض */ }
+  }
+
+  /* يعيد تشغيل الصوت الصامت وقفل الشاشة. ينجح فوراً أو بأول لمسة إن منعه المتصفح */
+  async function restore() {
+    if (!ready) return;
+    unlockAudio();
+    let ok = false;
+    try {
+      const a = silentAudio();
+      if (a.paused) await a.play();
+      ok = true;
+    } catch (_) { ok = false; }
+    if (ok && ctx && ctx.state !== 'running') {
+      try { await ctx.resume(); } catch (_) { /* لا شيء */ }
+    }
+    live = ok && !!ctx && ctx.state === 'running';
+    holdScreen();
+    drawBar();
+    document.dispatchEvent(new Event('dk-alert-ready'));
   }
 
   /* صفارة إنذار: نغمتان متناوبتان بصوت أعلى ما يمكن */
@@ -179,7 +214,7 @@
     const iosHint = DK.install.hint();
     bar.classList.toggle('is-on', ready);
     bar.innerHTML = ready
-      ? `<span>✅ جاهز لاستقبال الطلبات${perm === 'denied' ? ' (إشعارات النظام محظورة من إعدادات المتصفح)' : ''}</span>
+      ? `<span>${live ? '✅ جاهز لاستقبال الطلبات' : '🔔 اضغط في أي مكان بالشاشة لتشغيل الصوت'}${perm === 'denied' ? ' (إشعارات النظام محظورة من إعدادات المتصفح)' : ''}</span>
          ${noInstall ? '' : '<button type="button" data-alert-install>ثبّت التطبيق</button>'}`
       : `<span>🔕 التنبيه غير مفعّل. لن يصلك صوت عند وصول طلب</span>
          <button type="button" data-alert-on>فعّل استقبال الطلبات</button>
@@ -190,6 +225,9 @@
   DK.alert = {
     init: () => init(),
 
+    /* هل فعّل المستخدم الاستقبال سابقاً (محفوظ على الجهاز)؟ */
+    isReady: () => ready,
+
     /* يُستدعى بضغطة من المستخدم: يفتح الصوت والإشعارات ويبقي الشاشة مضيئة */
     async enable() {
       unlockAudio();
@@ -199,6 +237,8 @@
       }
       await holdScreen();
       ready = true;
+      live = !!ctx && ctx.state === 'running';
+      saveFlag(true);
       drawBar();
       sirenBurst(); // تجربة سريعة ليعرف أن الصوت يعمل
       return true;
@@ -230,13 +270,23 @@
     baseTitle = document.title;
     DK.registerWorker();
     DK.install.listen(drawBar);
+    // كان مفعّلاً قبل الخروج؟ نرجعه تلقائياً
+    ready = loadFlag();
     drawBar();
-    // أول لمسة في الصفحة تفتح الصوت تلقائياً
-    document.addEventListener('pointerdown', unlockAudio, { once: true });
+    if (ready) restore();
+    // أي لمسة تفتح الصوت، وتعيد تشغيله إن كان متوقفاً بعد العودة للتطبيق
+    ['pointerdown', 'touchstart', 'keydown', 'click'].forEach((type) => {
+      document.addEventListener(type, () => {
+        unlockAudio();
+        if (ready && !live) restore();
+      }, { passive: true });
+    });
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && ready) holdScreen();
+      if (!document.hidden && ready) restore();
       if (!document.hidden && pending.length && !ringing) ring(pending);
     });
+    window.addEventListener('pageshow', () => { if (ready) restore(); });
+    window.addEventListener('focus', () => { if (ready && !live) restore(); });
     // تذكير كل دقيقة ما دام هناك طلب جديد لم يُعالَج
     setInterval(() => { if (pending.length && !ringing && Date.now() - lastRing >= REMIND_MS) ring(pending); }, 10000);
   }

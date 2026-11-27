@@ -17,7 +17,7 @@
     let filter = 'new';
     let search = '';
     let catFilter = '';
-    let sound = false;
+    let sound = DK.alert.isReady();
     let seeded = false;
     let dirty = false; // يمنع مسح حقول الإعدادات أثناء الكتابة
     const detectRequest = DK.staff.newOrderDetector();
