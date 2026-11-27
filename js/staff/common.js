@@ -5,6 +5,21 @@
   const U = DK.utils;
   const esc = U.escapeHtml;
   let audio = null;
+  const productMap = new Map(); // رقم الصنف -> المنتج (لعرض صوره في بطاقات الطلبات)
+
+  /* صورة الصنف: من المنتج الحالي، وإلا أيقونة السلة */
+  function itemThumb(item) {
+    const p = productMap.get(item.id);
+    const src = p ? U.safeImage(p.image) : '';
+    const inner = src ? `<img src="${src}" alt="${esc(item.name)}" loading="lazy" decoding="async">` : `<span class="noimg">${DK.icons.basket}</span>`;
+    return `<span class="oitem__img${src ? ' is-zoomable' : ''}">${inner}</span>`;
+  }
+
+  document.addEventListener('click', (e) => {
+    const box = e.target.closest('.oitem__img.is-zoomable');
+    if (box) box.classList.toggle('is-zoom');
+    else document.querySelectorAll('.oitem__img.is-zoom').forEach((el) => el.classList.remove('is-zoom'));
+  });
 
   function loginView(message = '') {
     return `
@@ -18,6 +33,10 @@
   }
 
   DK.staff = {
+    /* تُستدعى كلما وصلت قائمة المنتجات، ثم يُعاد رسم الطلبات */
+    setProducts(list) { productMap.clear(); (list || []).forEach((p) => productMap.set(p.id, p)); },
+    itemThumb,
+
     /* roles: الأدوار المسموحة. onReady تُستدعى مرة بعد دخول صحيح */
     async start(roles, onReady) {
       const main = document.getElementById('main');
@@ -120,7 +139,7 @@
             ${loc ? `<a class="btn btn--accent" href="${DK.order.mapUrl(loc)}" target="_blank" rel="noopener">${DK.icons.pin}<span>موقع الزبون</span></a>` : ''}
           </div>
           ${o.payment === 'cliq' ? (o.hasReceipt ? `<div class="receiptview" data-receipt-id="${esc(o.id)}"></div>` : '<p class="muted">لم تصل صورة التحويل بعد.</p>') : ''}
-          <ul class="receipt">${items.map((i) => `<li><span>${esc(i.name)}${i.unit ? ` <small>(${esc(i.unit)})</small>` : ''} × ${Number(i.qty)}</span><span>${U.formatMoney(i.price * i.qty)}</span></li>`).join('')}
+          <ul class="receipt receipt--items">${items.map((i) => `<li class="oitem">${itemThumb(i)}<span class="oitem__name">${esc(i.name)}${i.unit ? ` <small>(${esc(i.unit)})</small>` : ''} <b>× ${Number(i.qty)}</b></span><span>${U.formatMoney(i.price * i.qty)}</span></li>`).join('')}
             ${o.deliveryFee ? `<li><span>التوصيل</span><span>${U.formatMoney(o.deliveryFee)}</span></li>` : ''}</ul>
           <p class="summary__total"><span>${o.payment === 'cliq' ? `الدفع CliQ · ${o.paid ? 'تم تأكيد التحويل' : 'التحويل غير مؤكد'}` : 'الدفع نقداً'}</span><strong>${U.formatMoney(o.total)}</strong></p>
           ${actions ? `<div class="order__actions">${actions}</div>` : ''}

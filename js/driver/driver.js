@@ -55,6 +55,9 @@
       draw();
     });
 
+    // صور الأصناف تُعرض داخل بطاقة الطلب
+    store.watchProducts((list) => { DK.staff.setProducts(list); draw(); }, () => { /* الصور اختيارية */ });
+
     store.watchOrders('driver', (list) => {
       orders = list;
       // إنذار قوي لكل طلب جديد، يستمر حتى يضغط «شفت الطلب»

@@ -685,7 +685,7 @@
       state.categories = list;
       update(['categories', 'products']);
     }, failed);
-    store.watchProducts((list) => { state.products = list; update(['products', 'categories', 'orders']); }, failed);
+    store.watchProducts((list) => { state.products = list; DK.staff.setProducts(list); update(['products', 'categories', 'orders']); }, failed);
     store.watchOrders('admin', (list) => {
       state.orders = list;
       DK.alert.sync(list.filter((o) => o.status === 'new'));

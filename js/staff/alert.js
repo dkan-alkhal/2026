@@ -184,6 +184,7 @@
         <div class="alarm__bell" aria-hidden="true">🔔</div>
         <h2>طلب جديد!</h2>
         <p class="alarm__text">${esc(describe(list))}</p>
+        <div class="alarm__thumbs">${(list[0].items || []).slice(0, 8).map((i) => DK.staff.itemThumb(i)).join('')}</div>
         <button type="button" class="alarm__btn" data-alarm-stop>شفت الطلب</button>
       </div>`;
     overlay.hidden = false;
