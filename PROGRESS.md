@@ -138,3 +138,9 @@
 - المندوب صار يتابع `watchProducts` (قراءة المنتجات عامة في `firestore.rules`) فلا يلزم نشر القواعد من جديد.
 - الملفات: `js/staff/common.js`، `js/staff/alert.js`، `js/driver/driver.js`، `js/admin/admin.js`، `css/staff.css`.
 - فُحص: `node tests/test.js` وChromium (بطاقة بصورة وأخرى بدونها، تكبير وإغلاق). لم يُفحص مع Firebase الحقيقي.
+
+## لوغو التطبيق ونافذة تثبيت التوصيل والإدارة (2026-11-27، بطلب صاحب المشروع)
+- أيقونات التطبيق (`assets/icons/icon-192.png`، `icon-512.png`، `icon-maskable-512.png`، `apple-touch-icon.png`) صارت من لوغو «دكانة الخال» الجديد (أسود وأصفر). أسماء الملفات والـ manifest لم تتغير. `favicon.svg` وشعار الهيدر وصورة المشاركة `og-image.png` لم تُمس.
+- صفحتا `driver.html` و`admin.html` صار فيهما نافذة «ثبّت تطبيق التوصيل / الإدارة» نفسها نافذة المتجر (تظهر بعد ~3 ثوانٍ حتى قبل تسجيل الدخول). «لاحقاً» تؤجلها 3 أيام بمفتاح مستقل لكل صفحة (`data-snooze-key`).
+- الملفات: `js/ui/extras.js` (مفتاح التأجيل من `data-snooze-key` مع بقاء الافتراضي للمتجر)، `js/staff/install-offer.js` (جديد)، `driver.html`، `admin.html`، الأيقونات.
+- فُحص: `node tests/test.js` ناجح. لم يُفحص على هاتف فعلي.

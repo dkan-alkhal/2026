@@ -49,10 +49,11 @@
     if (!sheet) return;
     const note = sheet.querySelector('[data-install-note]');
     const yes = sheet.querySelector('[data-install-yes]');
-    const snoozed = () => Number(DK.utils.local.get(SNOOZE_KEY, 0)) > Date.now();
+    const key = sheet.dataset.snoozeKey || SNOOZE_KEY; // صفحات التوصيل والإدارة لها مفتاح خاص
+    const snoozed = () => Number(DK.utils.local.get(key, 0)) > Date.now();
     const close = (snooze) => {
       sheet.hidden = true;
-      if (snooze) DK.utils.local.set(SNOOZE_KEY, Date.now() + SNOOZE_MS);
+      if (snooze) DK.utils.local.set(key, Date.now() + SNOOZE_MS);
     };
     const show = () => {
       if (!sheet.hidden || snoozed() || !install.available()) return;

@@ -27,6 +27,18 @@
   <main id="main" class="wrap page"><p class="loading">جارٍ الاتصال…</p></main>
   <nav class="tabbar tabbar--staff" id="tabs" aria-label="أقسام اللوحة" hidden></nav>
   <dialog id="editor" class="dialog"></dialog>
+  <section class="installsheet" id="install-sheet" data-snooze-key="dk.install.snooze.driver.v1" role="dialog" aria-labelledby="install-title" hidden>
+    <img src="assets/icons/icon-192.png" alt="" width="56" height="56">
+    <div class="installsheet__text">
+      <strong id="install-title">ثبّت تطبيق التوصيل</strong>
+      <span data-install-note></span>
+    </div>
+    <div class="installsheet__actions">
+      <button type="button" class="btn btn--accent" data-install-yes>ثبّت التطبيق</button>
+      <button type="button" class="btn btn--plain" data-install-no>لاحقاً</button>
+    </div>
+  </section>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script defer src="js/config.js"></script>
@@ -44,6 +56,7 @@
   <script defer src="js/ui/extras.js"></script>
   <script defer src="js/staff/common.js"></script>
   <script defer src="js/staff/alert.js"></script>
+  <script defer src="js/staff/install-offer.js"></script>
   <script defer src="js/driver/driver.js"></script>
 </body>
 </html>
