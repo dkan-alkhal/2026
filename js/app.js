@@ -35,6 +35,9 @@
     });
   }
 
+  const PROMO_KEY = 'dk.promoClosed';
+  const promoClosed = () => { try { return sessionStorage.getItem(PROMO_KEY) === '1'; } catch (_) { return false; } };
+
   function updateChrome() {
     const items = DK.order.lines(DK.cart.all(), state.products);
     const count = items.reduce((n, i) => n + i.qty, 0);
@@ -49,6 +52,11 @@
     note.hidden = !text;
     note.textContent = text;
     document.getElementById('demo-flag').hidden = !(DK.store && DK.store.mode === 'demo');
+    // إعلان «أول طلب مجاني»: للزبون الجديد فقط، ويختفي بعد أول طلب أو بالإغلاق
+    const promo = document.getElementById('promo');
+    const promoOn = DK.checkout.promoVisible(state.settings) === true
+      && !promoClosed() && !['checkout', 'done'].includes(route.name);
+    if (promo.hidden === promoOn) promo.hidden = !promoOn;
     const accountBox = document.querySelector('[data-account]');
     accountBox.hidden = !DK.account.user();
     accountBox.querySelector('[data-account-label]').textContent = DK.account.label();
@@ -257,6 +265,10 @@
     'copy-text': async (b) => {
       try { await navigator.clipboard.writeText(b.dataset.text); DK.ui.toast('تم النسخ'); } catch (_) { DK.ui.toast(`انسخه يدوياً: ${b.dataset.text}`); }
     },
+    'close-promo': () => {
+      try { sessionStorage.setItem(PROMO_KEY, '1'); } catch (_) { /* لا يهم */ }
+      document.getElementById('promo').hidden = true;
+    },
     install: async () => {
       if (await DK.install.prompt()) return;
       const hint = DK.install.hint();
@@ -352,6 +364,7 @@
 
   async function start() {
     DK.ui.fillIcons();
+    DK.checkout.onFreeChange = updateChrome;
     DK.router.start(onRoute);
     DK.receipt.start(() => {
       if (!['done', 'orders'].includes(route.name)) return;

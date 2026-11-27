@@ -118,3 +118,7 @@ tools/  tests/test.js  assets/
 - القواعد (`firestore.rules`): طلب توصيل بأجرة 0 لا يُقبل إلا إن لم تكن `firstOrders/{uid}` موجودة وتُنشأ في نفس العملية، أو كانت الأجرة في الإعدادات صفراً. **يجب نشر القواعد من جديد في Firebase.** حذف مستند `firstOrders/{uid}` من الكونسول (مدير) يعيد الميزة لذلك الحساب.
 - الكود: `DK.order.totals(..., free)` و`build(..., {freeDelivery})` في `js/core/order.js`؛ `freeDeliveryAvailable()` و`createOrder` في المخزنين؛ الواجهة في `js/shop/checkout.js`. الوضع التجريبي يحسبها لكل جهاز.
 - `sw.js`: الكاش `dukkan-shell-v6`. فُحص: `node tests/test.js` وChromium (الطلب الأول مجاني والثاني بأجرة 25 قرشاً). لم يُفحص مع Firebase الحقيقي.
+
+## إعلان «أول طلب مجاني» (2026-11-27، بطلب صاحب المشروع)
+- شريط إعلان أعلى الصفحة (`#promo` في `index.html`، منطقه `DK.checkout.promoVisible` ويُرسم في `updateChrome` بـ`js/app.js`).
+- يظهر للزبون الجديد فقط: زائر غير مسجّل لم يطلب من هذا الجهاز، أو حساب مسجّل لم يستخدم التوصيل المجاني بعد. لا يظهر لحساب قديم طلب من قبل، ولا في صفحتي الطلب والتأكيد. زر × يخفيه لبقية الجلسة. `sw.js`: الكاش `dukkan-shell-v7`.

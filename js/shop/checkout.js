@@ -11,16 +11,17 @@
   let sending = false;
 
   /* التوصيل المجاني لأول طلب: يُسأل المخزن مرة لكل مستخدم ويُحفظ الجواب هنا */
-  const free = { key: null, value: false, promise: null };
+  const free = { key: null, value: false, done: false, promise: null };
   const freeKey = () => (DK.account.user() ? DK.account.user().uid || DK.account.label() : 'guest');
   function loadFree(onDone) {
     const key = freeKey();
     if (free.key === key && free.promise) return free.promise;
     free.key = key;
     free.value = false;
+    free.done = false;
     free.promise = Promise.resolve(DK.store.freeDeliveryAvailable ? DK.store.freeDeliveryAvailable() : false)
       .catch(() => false)
-      .then((v) => { if (free.key === key) { free.value = !!v; if (onDone) onDone(); } return free.value; });
+      .then((v) => { if (free.key === key) { free.value = !!v; free.done = true; if (onDone) onDone(); } return free.value; });
     return free.promise;
   }
 
@@ -124,6 +125,18 @@
   }
 
   DK.checkout = {
+    /* هل نعرض إعلان «أول طلب مجاني»؟ للزبون الجديد فقط. null = لم يُعرف بعد */
+    promoVisible(settings) {
+      if (!settings || !(settings.deliveryFeeFils > 0)) return false;
+      if (!DK.store) return null;
+      if (DK.account.enabled()) {
+        if (!DK.account.ready()) return null;
+        if (!DK.account.user()) return DK.history.all().length === 0; // زائر غير مسجّل: من طلب سابقاً على هذا الجهاز لا يظهر له
+      }
+      loadFree(() => { if (DK.checkout.onFreeChange) DK.checkout.onFreeChange(); });
+      return free.done ? free.value : null;
+    },
+
     render(state) {
       if (!state.loaded.products) return '<p class="loading wrap">جارٍ التحميل…</p>';
       const s = state.settings;
@@ -272,7 +285,7 @@
         DK.checkout.last = saved;
         U.local.set(LAST, saved);
         DK.history.add(saved);
-        if (saved.freeDelivery) { free.value = false; free.promise = Promise.resolve(false); }
+        if (saved.freeDelivery) { free.value = false; free.done = true; free.promise = Promise.resolve(false); }
         draft = null;
         DK.cart.clear();
         sending = false;
