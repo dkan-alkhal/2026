@@ -318,6 +318,11 @@
     if (el) DK.prefs.set({ [el.dataset.pref]: el.checked });
   });
 
+  // «toggle» لا يفقّع للأعلى، فنلتقطه ونحفظ حالة فتح قائمة البهارات حتى لا تنغلق عند التحديث
+  main.addEventListener('toggle', (event) => {
+    if (event.target.matches && event.target.matches('[data-spices]')) DK.views.setSpicesOpen(event.target.open);
+  }, true);
+
   main.addEventListener('input', (event) => {
     if (event.target.closest('#checkout')) { DK.checkout.input(event, state); return; }
     if (event.target.closest('#account-form')) { DK.account.input(event); return; }

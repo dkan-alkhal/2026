@@ -37,8 +37,31 @@
       ${list.length > limit ? '<button type="button" class="btn btn--ghost btn--more" data-action="more">اعرض المزيد</button>' : ''}`;
   }
 
-  function categoryCards(categories) {
-    return `<ul class="cats">${categories.map((c) => `
+  /* قسم البهارات: بطاقة بسهم تنفتح على قائمة مرتبة بكل الأصناف، وكل صنف بزر إضافة للسلة */
+  let spicesOpen = false;
+  function spicesList(category, products) {
+    const list = products.filter((p) => p.categoryId === category.id && p.price > 0)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    const rows = list.map((p) => `
+        <li class="spice${p.available ? '' : ' spice--off'}">
+          <span class="spice__name"><strong>${esc(p.name)}</strong>${p.unit ? `<small>${esc(p.unit)}</small>` : ''}</span>
+          <span class="price">${U.formatMoney(p.price)}</span>
+          <div class="spice__ctl" data-control="${esc(p.id)}">${qtyControl(p)}</div>
+        </li>`).join('');
+    return `
+      <details class="spices" data-spices${spicesOpen ? ' open' : ''}>
+        <summary class="cat spices__head">
+          <span class="cat__icon">${DK.icons[category.icon] || DK.icons.basket}</span>
+          <span class="spices__title"><strong>${esc(category.name)}</strong><span class="cat__hint">${list.length ? `${list.length} صنف · اضغط لعرض القائمة` : 'قريباً'}</span></span>
+          <span class="spices__arrow" aria-hidden="true"></span>
+        </summary>
+        <ul class="spices__list">${rows || '<li class="muted">لا توجد أصناف بعد.</li>'}</ul>
+      </details>`;
+  }
+
+  function categoryCards(categories, products = []) {
+    return `<ul class="cats">${categories.map((c) => c.id === 'spices' ? `
+      <li class="cats__wide">${spicesList(c, products)}</li>` : `
       <li>
         <a class="cat" href="#/category/${encodeURIComponent(c.id)}">
           <span class="cat__icon">${DK.icons[c.icon] || DK.icons.basket}</span>
@@ -73,6 +96,7 @@
 
   DK.views = {
     qtyControl, productGrid, categoryCards, emptyState, searchBox,
+    setSpicesOpen: (v) => { spicesOpen = !!v; },
 
     home(state, limit = 40) {
       const s = state.settings;
@@ -90,7 +114,7 @@
 
         <section class="section wrap" aria-labelledby="cats-title">
           <div class="sechead"><h2 id="cats-title">الأقسام</h2></div>
-          ${categoryCards(state.categories)}
+          ${categoryCards(state.categories, state.products)}
         </section>
 
         <section class="section wrap" aria-labelledby="new-title">
@@ -104,7 +128,7 @@
         <section class="section wrap page">
           <h1 tabindex="-1">الأقسام</h1>
           ${searchBox()}
-          ${categoryCards(state.categories)}
+          ${categoryCards(state.categories, state.products)}
         </section>`;
     },
 
