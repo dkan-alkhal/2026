@@ -140,7 +140,7 @@
           </div>
           ${o.payment === 'cliq' ? (o.hasReceipt ? `<div class="receiptview" data-receipt-id="${esc(o.id)}"></div>` : '<p class="muted">لم تصل صورة التحويل بعد.</p>') : ''}
           <ul class="receipt receipt--items">${items.map((i) => `<li class="oitem">${itemThumb(i)}<span class="oitem__name">${esc(i.name)}${i.unit ? ` <small>(${esc(i.unit)})</small>` : ''} <b>× ${Number(i.qty)}</b></span><span>${U.formatMoney(i.price * i.qty)}</span></li>`).join('')}
-            ${o.deliveryFee ? `<li><span>التوصيل</span><span>${U.formatMoney(o.deliveryFee)}</span></li>` : ''}</ul>
+            ${o.deliveryFee ? `<li><span>التوصيل</span><span>${U.formatMoney(o.deliveryFee)}</span></li>` : (o.freeDelivery ? '<li><span>التوصيل</span><span>مجاني (أول طلب)</span></li>' : '')}</ul>
           <p class="summary__total"><span>${o.payment === 'cliq' ? `الدفع CliQ · ${o.paid ? 'تم تأكيد التحويل' : 'التحويل غير مؤكد'}` : 'الدفع نقداً'}</span><strong>${U.formatMoney(o.total)}</strong></p>
           ${actions ? `<div class="order__actions">${actions}</div>` : ''}
         </article>`;

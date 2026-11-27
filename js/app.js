@@ -71,7 +71,7 @@
     const info = [
       s.shopAddress ? `<li><b>الموقع:</b> ${esc(s.shopAddress)}</li>` : '',
       `<li><b>الدوام:</b> ${esc(DK.hours.range(s))}</li>`,
-      `<li><b>التوصيل:</b> ${esc(DK.utils.formatPiasters(s.deliveryFeeFils))} داخل ${esc(s.area)}</li>`,
+      `<li><b>التوصيل:</b> ${esc(DK.utils.formatPiasters(s.deliveryFeeFils))} داخل ${esc(s.area)} (أول طلب لكل حساب مجاني)</li>`,
       s.minOrderFils > 0 ? `<li><b>الحد الأدنى للطلب:</b> ${esc(DK.utils.formatMoney(s.minOrderFils))}</li>` : '',
     ].join('');
     const infoEl = document.querySelector('[data-shopinfo]');

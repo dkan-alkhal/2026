@@ -10,6 +10,20 @@
   let draft = null;
   let sending = false;
 
+  /* التوصيل المجاني لأول طلب: يُسأل المخزن مرة لكل مستخدم ويُحفظ الجواب هنا */
+  const free = { key: null, value: false, promise: null };
+  const freeKey = () => (DK.account.user() ? DK.account.user().uid || DK.account.label() : 'guest');
+  function loadFree(onDone) {
+    const key = freeKey();
+    if (free.key === key && free.promise) return free.promise;
+    free.key = key;
+    free.value = false;
+    free.promise = Promise.resolve(DK.store.freeDeliveryAvailable ? DK.store.freeDeliveryAvailable() : false)
+      .catch(() => false)
+      .then((v) => { if (free.key === key) { free.value = !!v; if (onDone) onDone(); } return free.value; });
+    return free.promise;
+  }
+
   function getDraft(settings) {
     if (!draft) {
       draft = {
@@ -48,11 +62,13 @@
   function summaryHtml(state) {
     const d = getDraft(state.settings);
     const items = DK.order.lines(DK.cart.all(), state.products);
-    const t = DK.order.totals(items, d.fulfillment, state.settings);
+    const useFree = free.value && state.settings.deliveryFeeFils > 0;
+    const t = DK.order.totals(items, d.fulfillment, state.settings, useFree);
+    const freeShown = useFree && d.fulfillment === 'delivery';
     return `
       <h2>ملخص الطلب</h2>
       <ul class="receipt">${items.map((i) => `<li><span>${esc(i.name)} × ${i.qty}</span><span>${U.formatMoney(i.price * i.qty)}</span></li>`).join('')}
-        <li><span>التوصيل</span><span>${t.deliveryFee ? U.formatMoney(t.deliveryFee) : 'بدون'}</span></li>
+        <li><span>التوصيل</span><span>${t.deliveryFee ? U.formatMoney(t.deliveryFee) : (freeShown ? 'مجاني (أول طلب)' : 'بدون')}</span></li>
       </ul>
       <p class="summary__total"><span>المجموع</span><strong>${U.formatMoney(t.total)}</strong></p>`;
   }
@@ -66,10 +82,12 @@
     show('[data-if="cliq"]', d.payment === 'cliq');
     form.querySelector('[data-summary]').innerHTML = summaryHtml(state);
     if (d.payment === 'cliq') {
-      const t = DK.order.totals(DK.order.lines(DK.cart.all(), state.products), d.fulfillment, state.settings);
+      const t = DK.order.totals(DK.order.lines(DK.cart.all(), state.products), d.fulfillment, state.settings, free.value);
       form.querySelector('[data-cliq]').innerHTML = cliqBox({ payment: 'cliq', total: t.total }, state.settings);
     }
     form.querySelector('[data-location]').innerHTML = locationText(d, state.settings);
+    const promo = form.querySelector('[data-free]');
+    if (promo) promo.hidden = !(free.value && state.settings.deliveryFeeFils > 0);
   }
 
   function showErrors(form, errors) {
@@ -118,6 +136,7 @@
         if (!DK.account.ready()) return '<p class="loading wrap">جارٍ التحميل…</p>';
         if (!DK.account.user()) return DK.account.view();
       }
+      loadFree(() => { const f = document.getElementById('checkout'); if (f) sync(f, state); });
       const d = getDraft(s);
       if (!d.phone && DK.account.phone()) d.phone = DK.account.phone();
       const open = DK.hours.status(new Date(), s).isOpen;
@@ -129,6 +148,7 @@
           <form id="checkout" novalidate>
             <fieldset>
               <legend>كيف تستلم طلبك؟</legend>
+              <p class="notice" data-free hidden>أول طلب توصيل لحسابك <b>التوصيل فيه مجاني</b>.</p>
               <div class="choices">
                 ${radio('fulfillment', 'delivery', d.fulfillment, 'توصيل', `${esc(U.formatPiasters(s.deliveryFeeFils))} داخل ${esc(s.area)}`)}
                 ${radio('fulfillment', 'pickup', d.fulfillment, 'من المحل', 'بدون أجرة')}
@@ -227,7 +247,9 @@
     async submit(form, state) {
       if (sending) return;
       if (DK.account.enabled() && !DK.account.user()) { DK.ui.toast('سجّل دخولك أولاً لإتمام الطلب.'); return; }
-      const { errors, order } = DK.order.build(getDraft(state.settings), DK.cart.all(), state.products, state.settings);
+      // نتأكد من حالة التوصيل المجاني قبل الحساب (قد لا ينتهي الفحص إن ضغط بسرعة)
+      await loadFree();
+      const { errors, order } = DK.order.build(getDraft(state.settings), DK.cart.all(), state.products, state.settings, new Date(), { freeDelivery: free.value });
       // إن أغلق الدكان أثناء تعبئة النموذج يكون حقل الوقت مخفياً فنعرض الرسالة أسفل الصفحة
       if (errors.time && getDraft(state.settings).timing !== 'later') errors.form = errors.form || errors.time;
       showErrors(form, errors);
@@ -250,6 +272,7 @@
         DK.checkout.last = saved;
         U.local.set(LAST, saved);
         DK.history.add(saved);
+        if (saved.freeDelivery) { free.value = false; free.promise = Promise.resolve(false); }
         draft = null;
         DK.cart.clear();
         sending = false;
@@ -285,7 +308,7 @@
           <a class="btn btn--accent btn--block btn--lg" href="${esc(url)}" target="_blank" rel="noopener">أرسل التفاصيل عبر واتساب</a>
           <div class="summary">
             <ul class="receipt">${order.items.map((i) => `<li><span>${esc(i.name)} × ${i.qty}</span><span>${U.formatMoney(i.price * i.qty)}</span></li>`).join('')}
-              ${order.deliveryFee ? `<li><span>التوصيل</span><span>${U.formatMoney(order.deliveryFee)}</span></li>` : ''}</ul>
+              ${order.deliveryFee ? `<li><span>التوصيل</span><span>${U.formatMoney(order.deliveryFee)}</span></li>` : (order.freeDelivery ? '<li><span>التوصيل</span><span>مجاني (أول طلب)</span></li>' : '')}</ul>
             <p class="summary__total"><span>المجموع</span><strong>${U.formatMoney(order.total)}</strong></p>
           </div>
           <div class="actions actions--center">

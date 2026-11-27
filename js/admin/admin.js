@@ -59,7 +59,7 @@
       const byId = new Map(state.products.map((p) => [p.id, p]));
       const items = Array.isArray(o.items) ? o.items : [];
       const sum = items.reduce((s, i) => s + i.price * i.qty, 0);
-      const fee = o.fulfillment === 'delivery' ? state.settings.deliveryFeeFils : 0;
+      const fee = o.fulfillment === 'delivery' && !o.freeDelivery ? state.settings.deliveryFeeFils : 0;
       const bad = sum !== o.subtotal || o.deliveryFee !== fee
         || items.some((i) => !byId.has(i.id) || byId.get(i.id).price !== i.price || !(i.qty > 0));
       return bad ? '<p class="notice notice--bad">انتبه: أسعار هذا الطلب لا تطابق الأسعار الحالية. راجعها قبل القبول.</p>' : '';

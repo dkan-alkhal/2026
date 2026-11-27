@@ -23,7 +23,7 @@ service cloud.firestore {
     }
 
     function validOrder(o) {
-      return o.keys().hasOnly(['number', 'createdAt', 'status', 'customer', 'fulfillment', 'timing', 'payment', 'items', 'subtotal', 'deliveryFee', 'total'])
+      return o.keys().hasOnly(['number', 'createdAt', 'status', 'customer', 'fulfillment', 'timing', 'payment', 'items', 'subtotal', 'deliveryFee', 'total', 'uid', 'freeDelivery'])
         && o.keys().hasAll(['number', 'createdAt', 'status', 'customer', 'fulfillment', 'timing', 'payment', 'items', 'subtotal', 'deliveryFee', 'total'])
         && o.status == 'new'
         && o.createdAt == request.time
@@ -43,7 +43,34 @@ service cloud.firestore {
         && o.subtotal is int && o.subtotal > 0
         && o.deliveryFee is int && o.deliveryFee >= 0
         && (o.fulfillment == 'delivery' || o.deliveryFee == 0)
-        && o.total == o.subtotal + o.deliveryFee;
+        && o.total == o.subtotal + o.deliveryFee
+        && (!('uid' in o) || o.uid == request.auth.uid)
+        && (!('freeDelivery' in o) || (o.freeDelivery == true && o.fulfillment == 'delivery' && o.deliveryFee == 0))
+        // توصيل بأجرة صفر: مسموح فقط لأول طلب للحساب (مع علامة firstOrders في نفس الدفعة) أو إن كانت الأجرة صفراً في الإعدادات
+        && (o.fulfillment == 'pickup' || o.deliveryFee > 0 || firstFreeOk(o) || zeroFeeSetting());
+    }
+
+    function firstFreeOk(o) {
+      return o.get('freeDelivery', false) == true
+        && o.get('uid', '') == request.auth.uid
+        && !exists(/databases/$(database)/documents/firstOrders/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/firstOrders/$(request.auth.uid));
+    }
+
+    function zeroFeeSetting() {
+      return exists(/databases/$(database)/documents/settings/store)
+        && get(/databases/$(database)/documents/settings/store).data.get('deliveryFeeFils', 250) == 0;
+    }
+
+    // علامة «استُخدم التوصيل المجاني»: تُنشأ مرة واحدة لكل حساب (لا تعديل ولا حذف)، ويقرؤها صاحبها والمدير
+    match /firstOrders/{uid} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['orderId', 'createdAt'])
+        && validText(request.resource.data.orderId, 1, 60)
+        && request.resource.data.createdAt == request.time;
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow list, update: if false;
+      allow delete: if isAdmin();
     }
 
     // المندوب يغيّر الحالة فقط: جديد -> مقبول أو ملغي (رفض)، ثم مقبول -> في الطريق -> مكتمل

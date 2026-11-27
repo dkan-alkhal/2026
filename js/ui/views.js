@@ -174,7 +174,7 @@
           }).join('')}</ul>
           <div class="summary">
             <p class="summary__total"><span>مجموع المنتجات</span><strong>${U.formatMoney(t.subtotal)}</strong></p>
-            <p class="muted">أجرة التوصيل ${esc(U.formatPiasters(state.settings.deliveryFeeFils))} تُضاف إن اخترت التوصيل.</p>
+            <p class="muted">أجرة التوصيل ${esc(U.formatPiasters(state.settings.deliveryFeeFils))} تُضاف إن اخترت التوصيل، وأول طلب توصيل لحسابك مجاني.</p>
             <a class="btn btn--accent btn--block" href="#/checkout">أكمل الطلب</a>
             <button type="button" class="btn btn--ghost btn--block" data-action="clear">أفرغ السلة</button>
           </div>

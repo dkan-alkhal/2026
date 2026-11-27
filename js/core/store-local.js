@@ -71,8 +71,12 @@
       deleteProduct: (id) => mutate((db) => { db.products = db.products.filter((p) => p.id !== id); }),
       saveSettings: (s) => mutate((db) => { db.settings = s; }),
 
+      /* الوضع التجريبي: لا حسابات، فتُحسب «أول طلب» لكل جهاز */
+      freeDeliveryAvailable: async () => !read().freeUsed,
+
       createOrder: (order) => mutate((db) => {
         db.counter = (db.counter || 0) + 1;
+        if (order.freeDelivery) db.freeUsed = true;
         const saved = { ...order, id: U.newId('o'), createdAt: Date.now(), status: 'new' };
         db.orders.push(saved);
         db.orders = db.orders.slice(-100);

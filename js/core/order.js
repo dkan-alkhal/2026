@@ -23,9 +23,11 @@
       .map(({ product: p, qty }) => ({ id: p.id, name: p.name, unit: p.unit || '', price: p.price, qty: Math.min(qty, MAX_QTY) }));
   }
 
-  function totals(items, fulfillment, settings) {
+  /* free = أول طلب توصيل لهذا الحساب: أجرة التوصيل مجانية */
+  function totals(items, fulfillment, settings, free = false) {
     const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
-    const deliveryFee = fulfillment === 'delivery' && items.length ? settings.deliveryFeeFils : 0;
+    const delivers = fulfillment === 'delivery' && items.length > 0;
+    const deliveryFee = delivers && !free ? settings.deliveryFeeFils : 0;
     return { subtotal, deliveryFee, total: subtotal + deliveryFee };
   }
 
@@ -68,7 +70,7 @@
   }
 
   /* يعيد { errors: {field: message}, order } */
-  function build(form, cart, products, settings, now = new Date()) {
+  function build(form, cart, products, settings, now = new Date(), opts = {}) {
     const errors = {};
     const items = lines(cart, products);
     const name = String(form.name || '').trim();
@@ -110,8 +112,10 @@
       timing,
       payment: form.payment === 'cliq' ? 'cliq' : 'cash',
       items,
-      ...totals(items, fulfillment, settings),
+      ...totals(items, fulfillment, settings, !!opts.freeDelivery),
     };
+    // علامة التوصيل المجاني تُسجَّل في الطلب فقط إن طُبّقت فعلاً (للتوصيل وبأجرة غير صفرية أصلاً)
+    if (opts.freeDelivery && fulfillment === 'delivery' && settings.deliveryFeeFils > 0 && items.length) order.freeDelivery = true;
     return { errors, order: Object.keys(errors).length ? null : order };
   }
 
@@ -140,6 +144,7 @@
       '',
       `المنتجات: ${U.formatMoney(order.subtotal)}`,
       order.deliveryFee ? `التوصيل: ${U.formatMoney(order.deliveryFee)}` : '',
+      order.freeDelivery ? 'التوصيل: مجاني (أول طلب للزبون)' : '',
       `المجموع: ${U.formatMoney(order.total)}`,
       `الدفع: ${order.payment === 'cliq' ? 'CliQ' : 'نقداً'}`,
       c.notes ? `ملاحظات: ${c.notes}` : '',

@@ -79,9 +79,34 @@
       deleteProduct: (id) => col('products').doc(id).delete(),
       saveSettings: (s) => col('settings').doc('store').set(s),
 
+      /* التوصيل المجاني لأول طلب لكل حساب: وجود المستند firstOrders/{uid} يعني أنه استُخدم */
+      async freeDeliveryAvailable() {
+        const user = options.auth ? fb.auth().currentUser : null;
+        if (!user) return false;
+        try {
+          const d = await col('firstOrders').doc(user.uid).get();
+          return !d.exists;
+        } catch (err) {
+          console.error(err);
+          return false; // عند الشك ندفع الأجرة العادية بدل أن يفشل الطلب
+        }
+      },
+
       async createOrder(order) {
         const ref = col('orders').doc();
-        await ref.set({ ...order, status: 'new', createdAt: fb.firestore.FieldValue.serverTimestamp() });
+        const user = options.auth ? fb.auth().currentUser : null;
+        const stamp = fb.firestore.FieldValue.serverTimestamp();
+        const data = { ...order, status: 'new', createdAt: stamp };
+        if (user) data.uid = user.uid;
+        if (order.freeDelivery && user) {
+          // دفعة واحدة: الطلب وعلامة «استُخدم التوصيل المجاني»، فإما أن ينجحا معاً أو يفشلا معاً
+          const batch = db.batch();
+          batch.set(ref, data);
+          batch.set(col('firstOrders').doc(user.uid), { orderId: ref.id, createdAt: stamp });
+          await batch.commit();
+        } else {
+          await ref.set(data);
+        }
         return { ...order, id: ref.id, status: 'new', createdAt: Date.now() };
       },
       setOrderStatus: (id, status) => col('orders').doc(id)

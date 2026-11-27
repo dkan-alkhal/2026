@@ -70,6 +70,16 @@ const at = (time) => DK.hours.status(date(time)).isOpen;
   assert.ok(text.includes('123456') && text.includes('1.25 د.أ'));
   assert.ok(O.whatsappUrl('0791234567', 'x').startsWith('https://wa.me/962791234567?'));
 
+  // التوصيل المجاني لأول طلب
+  const freeOrder = O.build(form, cart, products, settings, date('12:00'), { freeDelivery: true });
+  assert.strictEqual(freeOrder.order.deliveryFee, 0);
+  assert.strictEqual(freeOrder.order.total, 1000);
+  assert.strictEqual(freeOrder.order.freeDelivery, true);
+  const freePickup = O.build({ ...form, fulfillment: 'pickup' }, cart, products, settings, date('12:00'), { freeDelivery: true });
+  assert.strictEqual(freePickup.order.freeDelivery, undefined);
+  assert.strictEqual(ok.order.freeDelivery, undefined);
+  assert.ok(O.message({ ...freeOrder.order, number: '123456' }, settings).includes('مجاني'));
+
   // الحد الأدنى للطلب
   const minSettings = DK.mergeSettings({ minOrderFils: 2000 });
   assert.ok(O.build(form, cart, products, minSettings, date('12:00')).errors.form);
@@ -92,6 +102,11 @@ const at = (time) => DK.hours.status(date(time)).isOpen;
   await store.setOrderStatus(saved.id, 'done');
   store.watchOrders('driver', (o) => { list = o; })();
   assert.strictEqual(list.length, 0);
+
+  // المخزن: الطلب المجاني يُستهلك مرة واحدة
+  assert.strictEqual(await store.freeDeliveryAvailable(), true);
+  await store.createOrder({ ...freeOrder.order, number: '654321' });
+  assert.strictEqual(await store.freeDeliveryAvailable(), false);
 
   // سجل الطلبات وإعادة الطلب والمفضلة والمتابعة
   ['js/shop/cart.js', 'js/shop/history.js', 'js/shop/favorites.js'].forEach((f) => require(path.join(root, f)));
