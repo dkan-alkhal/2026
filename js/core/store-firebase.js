@@ -1,0 +1,150 @@
+/*
+ * مصدر البيانات الحقيقي: Firestore + Authentication (الخطة المجانية Spark).
+ * الصور تُحفظ مضغوطة داخل مستند المنتج، فلا نحتاج Cloud Storage المدفوع.
+ */
+(function (DK) {
+  'use strict';
+
+  const VERSION = '13.4.0';
+  const BASE = `https://www.gstatic.com/firebasejs/${VERSION}/`;
+
+  const loadScript = (src) => new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('تعذّر الاتصال بقاعدة البيانات. تأكد من الإنترنت.'));
+    document.head.appendChild(s);
+  });
+
+  /* options: { auth: بحاجة لتسجيل الدخول, cache: حفظ المنتجات على الجهاز } */
+  DK.createFirebaseStore = async (config, options = {}) => {
+    await loadScript(`${BASE}firebase-app-compat.js`);
+    await Promise.all([
+      loadScript(`${BASE}firebase-firestore-compat.js`),
+      options.auth ? loadScript(`${BASE}firebase-auth-compat.js`) : null,
+    ]);
+    const fb = window.firebase;
+    fb.initializeApp(config);
+    const db = fb.firestore();
+    if (options.cache) {
+      // يقلل استهلاك الحصة المجانية ويسرّع الفتح؛ فشله لا يوقف المتجر
+      try { await db.enablePersistence({ synchronizeTabs: true }); } catch (_) { /* غير مدعوم */ }
+    }
+
+    const toMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : v || Date.now());
+    const docs = (snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+    const watch = (query, map, cb, onError) => query.onSnapshot(
+      (snap) => cb(map(snap)),
+      (err) => { console.error(err); if (onError) onError(err); },
+    );
+    const col = (name) => db.collection(name);
+    const save = (name, item) => {
+      const { id, ...data } = item;
+      return col(name).doc(id).set(data);
+    };
+
+    return {
+      mode: 'firebase',
+      watchCategories: (cb, onError) => watch(col('categories'),
+        (s) => docs(s).sort((a, b) => a.order - b.order), cb, onError),
+      watchProducts: (cb, onError) => watch(col('products'),
+        (s) => docs(s).sort((a, b) => b.createdAt - a.createdAt), cb, onError),
+      watchSettings: (cb, onError) => watch(col('settings').doc('store'),
+        (d) => d.data() || {}, cb, onError),
+      watchOrders: (role, cb, onError) => {
+        const query = role === 'driver'
+          ? col('orders').where('fulfillment', '==', 'delivery').where('status', 'in', ['new', 'accepted', 'delivering'])
+          : col('orders').orderBy('createdAt', 'desc').limit(150);
+        return watch(query, (s) => s.docs
+          .map((d) => {
+            const data = d.data({ serverTimestamps: 'estimate' });
+            return { ...data, id: d.id, createdAt: toMs(data.createdAt) };
+          })
+          .sort((a, b) => b.createdAt - a.createdAt), cb, onError);
+      },
+
+      /* متابعة طلب واحد برقمه (للزبون). القواعد تسمح بقراءة طلب بمعرّفه فقط */
+      watchOrder: (id, cb, onError) => col('orders').doc(id).onSnapshot(
+        (d) => {
+          if (!d.exists) { cb(null); return; }
+          const data = d.data({ serverTimestamps: 'estimate' });
+          cb({ ...data, id: d.id, createdAt: toMs(data.createdAt) });
+        },
+        (err) => { console.error(err); if (onError) onError(err); },
+      ),
+
+      saveCategory: (c) => save('categories', c),
+      deleteCategory: (id) => col('categories').doc(id).delete(),
+      saveProduct: (p) => save('products', p),
+      deleteProduct: (id) => col('products').doc(id).delete(),
+      saveSettings: (s) => col('settings').doc('store').set(s),
+
+      async createOrder(order) {
+        const ref = col('orders').doc();
+        await ref.set({ ...order, status: 'new', createdAt: fb.firestore.FieldValue.serverTimestamp() });
+        return { ...order, id: ref.id, status: 'new', createdAt: Date.now() };
+      },
+      setOrderStatus: (id, status) => col('orders').doc(id)
+        .update({ status, updatedAt: fb.firestore.FieldValue.serverTimestamp() }),
+      setOrderPaid: (id, paid) => col('orders').doc(id)
+        .update({ paid: !!paid, updatedAt: fb.firestore.FieldValue.serverTimestamp() }),
+      deleteOrder: (id) => col('orders').doc(id).delete(),
+
+      /* صورة تحويل CliQ: تُحفظ مضغوطة في مستند منفصل (حتى لا تثقل قائمة الطلبات)، وعلى الطلب علامة hasReceipt */
+      async saveReceipt(orderId, image) {
+        await col('receipts').doc(orderId).set({ image, createdAt: fb.firestore.FieldValue.serverTimestamp() });
+        await col('orders').doc(orderId).update({ hasReceipt: true });
+      },
+      async getReceipt(orderId) {
+        const d = await col('receipts').doc(orderId).get();
+        return d.exists ? d.data().image : null;
+      },
+
+      /* طلب «ضيفها»: لا يحتاج تسجيل دخول؛ القواعد تقبل الإنشاء فقط، والمدير وحده يقرأ ويحذف */
+      requestProduct: (r) => col('productRequests').add({
+        productId: String(r.productId).slice(0, 60),
+        name: String(r.name).slice(0, 80),
+        unit: String(r.unit || '').slice(0, 40),
+        createdAt: fb.firestore.FieldValue.serverTimestamp(),
+      }),
+      watchRequests: (cb, onError) => watch(col('productRequests').orderBy('createdAt', 'desc').limit(300),
+        (s) => s.docs.map((d) => {
+          const data = d.data({ serverTimestamps: 'estimate' });
+          return { ...data, id: d.id, createdAt: toMs(data.createdAt) };
+        }), cb, onError),
+      async deleteRequests(productId) {
+        const snap = await col('productRequests').where('productId', '==', productId).get();
+        const batch = db.batch();
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      },
+
+      /* حساب الزبون (هاتف أو بريد + كلمة سر). يتوفر فقط عند طلب options.auth */
+      customer: options.auth ? {
+        onChange: (cb) => fb.auth().onAuthStateChanged((u) => cb(u ? { uid: u.uid, email: u.email } : null)),
+        signUp: (email, password) => fb.auth().createUserWithEmailAndPassword(email, password),
+        signIn: (email, password) => fb.auth().signInWithEmailAndPassword(email, password),
+        signOut: () => fb.auth().signOut(),
+        saveProfile: (uid, data) => col('customers').doc(uid)
+          .set({ ...data, createdAt: fb.firestore.FieldValue.serverTimestamp() }),
+      } : null,
+
+      auth: {
+        onChange(cb) {
+          fb.auth().onAuthStateChanged(async (user) => {
+            if (!user) return cb(null);
+            try {
+              const staff = await col('staff').doc(user.uid).get();
+              return cb({ email: user.email, uid: user.uid, role: staff.exists ? staff.data().role : null });
+            } catch (err) {
+              console.error(err);
+              return cb({ email: user.email, uid: user.uid, role: null });
+            }
+          });
+        },
+        signIn: (email, password) => fb.auth().signInWithEmailAndPassword(email, password),
+        signOut: () => fb.auth().signOut(),
+      },
+    };
+  };
+})(window.DK);

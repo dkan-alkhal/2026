@@ -1,0 +1,384 @@
+/* تشغيل موقع الزوار: يربط الموجّه بالبيانات والصفحات. */
+(function (DK) {
+  'use strict';
+
+  const main = document.getElementById('main');
+  const dialog = document.getElementById('share-dialog');
+  const drawer = document.getElementById('drawer');
+  const overlay = document.getElementById('drawer-overlay');
+  const state = {
+    categories: DK.seed.categories,
+    products: [],
+    settings: DK.mergeSettings(),
+    loaded: { products: false },
+    error: '',
+    trackFailed: false,
+  };
+  let route = { name: 'home', param: null };
+  let query = '';
+  let limit = 40;
+  let pending = false;
+  let contactHtml = '';
+  const tracks = new Map(); // معرّف الطلب -> دالة إيقاف المتابعة
+
+  function updateStatus() {
+    const s = DK.hours.status(new Date(), state.settings);
+    const paused = !state.settings.acceptingOrders;
+    document.querySelectorAll('[data-status]').forEach((el) => {
+      const title = paused ? 'الطلبات متوقفة' : s.title;
+      const detail = paused ? 'مؤقتاً' : s.detail;
+      const text = `${title}|${detail}`;
+      if (el.dataset.text === text) return; // لا نعيد الإعلان لقارئ الشاشة دون تغيير
+      el.dataset.text = text;
+      el.dataset.open = String(s.isOpen && !paused);
+      el.innerHTML = `<strong>${title}</strong><span>${detail}</span>`;
+    });
+  }
+
+  function updateChrome() {
+    const items = DK.order.lines(DK.cart.all(), state.products);
+    const count = items.reduce((n, i) => n + i.qty, 0);
+    document.querySelectorAll('[data-count]').forEach((el) => { el.textContent = count || ''; });
+    const bar = document.getElementById('cartbar');
+    bar.hidden = !count || ['cart', 'checkout', 'done'].includes(route.name);
+    bar.querySelector('[data-bar-total]').textContent =
+      DK.utils.formatMoney(DK.order.totals(items, 'pickup', state.settings).subtotal);
+    document.querySelector('[data-hours]').textContent = DK.hours.range(state.settings);
+    const note = document.getElementById('announce');
+    const text = state.error; // الإعلان مخفي بقرار صاحب المتجر
+    note.hidden = !text;
+    note.textContent = text;
+    document.getElementById('demo-flag').hidden = !(DK.store && DK.store.mode === 'demo');
+    const accountBox = document.querySelector('[data-account]');
+    accountBox.hidden = !DK.account.user();
+    accountBox.querySelector('[data-account-label]').textContent = DK.account.label();
+
+    const favs = DK.favs.count(state.products);
+    document.querySelectorAll('[data-fav-count]').forEach((el) => { el.textContent = favs || ''; });
+    const active = DK.history.all().filter((o) => !DK.history.FINAL.includes(o.status)).length;
+    document.querySelectorAll('[data-orders-count]').forEach((el) => { el.textContent = active || ''; });
+
+    // أزرار التواصل تظهر فقط للبيانات التي أدخلها صاحب المحل
+    const s = state.settings;
+    const phone = DK.order.normalizePhone(s.whatsappNumber);
+    const esc = DK.utils.escapeHtml;
+    const map = /^https:\/\/[^\s"'<>]+$/.test(s.mapUrl || '') ? s.mapUrl : '';
+    const html = [
+      phone ? `<a class="btn btn--ghost" href="tel:${phone}">اتصل بالدكان</a>` : '',
+      phone ? `<a class="btn btn--ghost" href="https://wa.me/${DK.order.intlPhone(phone)}" target="_blank" rel="noopener">واتساب</a>` : '',
+      map ? `<a class="btn btn--ghost" href="${esc(map)}" target="_blank" rel="noopener">موقع الدكان</a>` : '',
+    ].join('');
+    const info = [
+      s.shopAddress ? `<li><b>الموقع:</b> ${esc(s.shopAddress)}</li>` : '',
+      `<li><b>الدوام:</b> ${esc(DK.hours.range(s))}</li>`,
+      `<li><b>التوصيل:</b> ${esc(DK.utils.formatPiasters(s.deliveryFeeFils))} داخل ${esc(s.area)}</li>`,
+      s.minOrderFils > 0 ? `<li><b>الحد الأدنى للطلب:</b> ${esc(DK.utils.formatMoney(s.minOrderFils))}</li>` : '',
+    ].join('');
+    const infoEl = document.querySelector('[data-shopinfo]');
+    if (infoEl.innerHTML !== info) infoEl.innerHTML = info;
+    if (html !== contactHtml) {
+      contactHtml = html;
+      document.querySelectorAll('[data-contact]').forEach((el) => { el.innerHTML = html; });
+    }
+  }
+
+  /* تغيّرت حالة الدخول: نحدّث القائمة، وإن كان الزبون في صفحة إتمام الطلب نعيد رسمها */
+  function onAccount() {
+    updateChrome();
+    if (route.name === 'checkout') { draw(); window.scrollTo(0, 0); }
+  }
+
+  function updateInstall() {
+    document.getElementById('install-btn').hidden = !DK.install.available();
+  }
+
+  /* متابعة حالة الطلبات غير المنتهية، فقط أثناء وجود الزبون في صفحة طلباتي أو التأكيد */
+  function syncTracking() {
+    if (!DK.store) return;
+    const wanted = ['orders', 'done'].includes(route.name)
+      ? DK.history.all().filter((o) => !DK.history.FINAL.includes(o.status)).map((o) => o.id) : [];
+    tracks.forEach((off, id) => { if (!wanted.includes(id)) { off(); tracks.delete(id); } });
+    wanted.forEach((id) => {
+      if (tracks.has(id)) return;
+      tracks.set(id, DK.store.watchOrder(id, (o) => {
+        if (state.trackFailed) { state.trackFailed = false; refresh(); }
+        if (o && DK.history.update(id, { status: o.status, paid: o.paid, receipt: !!o.hasReceipt })) refresh();
+      }, () => {
+        if (!state.trackFailed) { state.trackFailed = true; refresh(); }
+      }));
+    });
+  }
+
+  function view() {
+    const V = DK.views;
+    switch (route.name) {
+      case 'home': return V.home(state, limit);
+      case 'categories': return V.categories(state);
+      case 'category': return V.category(state, route.param, limit);
+      case 'search': return V.search(state, query, limit);
+      case 'favorites': return V.favorites(state, limit);
+      case 'orders': return V.orders(state);
+      case 'cart': return V.cart(state);
+      case 'checkout': return DK.checkout.render(state);
+      case 'done': return DK.checkout.done(state);
+      default: return V.notFound();
+    }
+  }
+
+  function draw() {
+    main.innerHTML = view();
+    if (route.name === 'checkout') DK.checkout.mount(state);
+    updateStatus();
+    updateChrome();
+  }
+
+  /* تحديث البيانات دون إزعاج الزبون أثناء الكتابة */
+  function refresh() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      const active = document.activeElement;
+      const typing = active && main.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+      const form = document.getElementById('checkout');
+      if (route.name === 'checkout' && form) DK.checkout.refresh(form, state);
+      else if (typing && main.querySelector('[data-results]')) {
+        main.querySelector('[data-results]').innerHTML = DK.views.searchResults(state, query, limit);
+      } else if (!typing) {
+        const y = window.scrollY;
+        draw();
+        window.scrollTo(0, y);
+        return;
+      }
+      updateStatus();
+      updateChrome();
+    });
+  }
+
+  function onRoute(next, moveFocus) {
+    const fromHome = route.name === 'home' && next.name === 'search';
+    route = next;
+    limit = 40;
+    if (route.name !== 'search') query = '';
+    draw();
+    syncTracking();
+    const section = route.name === 'category' ? 'categories' : route.name;
+    document.querySelectorAll('[data-nav]').forEach((a) => {
+      if (a.dataset.nav === section) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    const heading = main.querySelector('h1');
+    document.title = route.name === 'home' || !heading
+      ? `${state.settings.storeName} | ${state.settings.area}`
+      : `${heading.textContent} | ${state.settings.storeName}`;
+    if (moveFocus) {
+      window.scrollTo(0, 0);
+      const input = main.querySelector('[data-search] input');
+      if (fromHome && input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      } else if (heading) heading.focus({ preventScroll: true });
+    }
+  }
+
+  /* تحديث أزرار الكمية فقط، حتى لا تُعاد الصفحة كلها */
+  function afterCartChange(id, button) {
+    if (route.name === 'cart') {
+      const y = window.scrollY;
+      draw();
+      window.scrollTo(0, y);
+    } else {
+      const product = state.products.find((p) => p.id === id);
+      main.querySelectorAll('[data-control]').forEach((el) => {
+        if (el.dataset.control === id) el.innerHTML = DK.views.qtyControl(product);
+      });
+      updateChrome();
+    }
+    const holder = [...main.querySelectorAll('[data-control]')].find((el) => el.dataset.control === id);
+    if (holder && button) {
+      const same = holder.querySelector(`[data-action="${button}"]`) || holder.querySelector('button');
+      if (same) same.focus({ preventScroll: true });
+    }
+  }
+
+  function closeMenu() {
+    overlay.hidden = true;
+    drawer.classList.remove('is-open');
+    drawer.setAttribute('aria-hidden', 'true');
+    document.querySelector('[data-action="menu"]').setAttribute('aria-expanded', 'false');
+    document.body.classList.remove('lock');
+  }
+
+  const actions = {
+    add: (b) => {
+      DK.cart.set(b.dataset.id, 1);
+      afterCartChange(b.dataset.id, 'inc');
+      const p = state.products.find((x) => x.id === b.dataset.id);
+      if (p) DK.ui.toast(`أُضيف «${p.name}» إلى السلة`);
+    },
+    /* «وفّره بأقرب وقت»: زبون يطلب منتجاً غير متوفر فيصل للإدارة */
+    request: async (b) => {
+      const id = b.dataset.id;
+      const p = state.products.find((x) => x.id === id);
+      if (!p || p.available || b.disabled) return;
+      if (DK.requests.has(id)) { DK.ui.toast('وصل طلبك للدكان من قبل.'); return; }
+      b.disabled = true;
+      try {
+        await Promise.race([
+          DK.store.requestProduct({ productId: p.id, name: p.name, unit: p.unit || '' }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000)),
+        ]);
+        DK.requests.mark(id);
+        main.querySelectorAll('[data-control]').forEach((el) => {
+          if (el.dataset.control === id) el.innerHTML = DK.views.qtyControl(p);
+        });
+        DK.ui.toast(`وصل طلبك للدكان: «${p.name}»`);
+      } catch (err) {
+        console.error(err);
+        b.disabled = false;
+        DK.ui.toast('تعذّر إرسال الطلب. تأكد من الإنترنت وحاول مرة أخرى.');
+      }
+    },
+    fav: (b) => {
+      const on = DK.favs.toggle(b.dataset.id);
+      main.querySelectorAll('[data-action="fav"]').forEach((el) => {
+        if (el.dataset.id === b.dataset.id) el.setAttribute('aria-pressed', String(on));
+      });
+      DK.ui.toast(on ? 'أُضيف إلى المفضلة' : 'أُزيل من المفضلة');
+      if (route.name === 'favorites' && !on) { const y = window.scrollY; draw(); window.scrollTo(0, y); } else updateChrome();
+    },
+    reorder: (b) => {
+      const r = DK.history.reorder(b.dataset.id, state.products);
+      if (!r.added) { DK.ui.toast('أصناف هذا الطلب غير متوفرة الآن.'); return; }
+      DK.ui.toast(r.skipped ? `أُضيف ${r.added} صنفاً، و${r.skipped} غير متوفر حالياً` : 'أُضيفت أصناف الطلب إلى السلة');
+      location.hash = '#/cart';
+    },
+    forget: (b) => { DK.history.remove(b.dataset.id); draw(); },
+    'copy-text': async (b) => {
+      try { await navigator.clipboard.writeText(b.dataset.text); DK.ui.toast('تم النسخ'); } catch (_) { DK.ui.toast(`انسخه يدوياً: ${b.dataset.text}`); }
+    },
+    install: async () => {
+      if (await DK.install.prompt()) return;
+      const hint = DK.install.hint();
+      const el = document.getElementById('install-hint');
+      el.textContent = hint;
+      el.hidden = !hint;
+      updateInstall();
+    },
+    menu: () => {
+      const p = DK.prefs.get();
+      drawer.querySelectorAll('[data-pref]').forEach((el) => { el.checked = !!p[el.dataset.pref]; });
+      overlay.hidden = false;
+      drawer.classList.add('is-open');
+      drawer.setAttribute('aria-hidden', 'false');
+      document.querySelector('[data-action="menu"]').setAttribute('aria-expanded', 'true');
+      document.body.classList.add('lock');
+      drawer.querySelector('.drawer__close').focus();
+    },
+    'close-menu': () => closeMenu(),
+    inc: (b) => { DK.cart.set(b.dataset.id, DK.cart.qty(b.dataset.id) + 1); afterCartChange(b.dataset.id, 'inc'); },
+    dec: (b) => { DK.cart.set(b.dataset.id, DK.cart.qty(b.dataset.id) - 1); afterCartChange(b.dataset.id, 'dec'); },
+    clear: () => { if (window.confirm('إفراغ السلة؟')) { DK.cart.clear(); draw(); } },
+    more: () => { limit += 40; const y = window.scrollY; draw(); window.scrollTo(0, y); },
+    share: () => DK.share.open(dialog, DK.ui.toast, state.settings),
+    copy: () => DK.share.copy(dialog.querySelector('[data-url]'), DK.ui.toast),
+    close: () => dialog.close(),
+    'send-receipt': (b) => DK.receipt.send(b.dataset.id),
+    'auth-mode': (b) => { DK.account.setMode(b.dataset.mode); if (route.name === 'checkout') draw(); },
+    'toggle-pass': (b) => { const f = b.form; if (f && f.password) f.password.type = b.checked ? 'text' : 'password'; },
+    signout: async () => { closeMenu(); await DK.account.signOut(); DK.ui.toast('تم تسجيل الخروج'); },
+    locate: (b) => DK.checkout.locate(b, state),
+    unlocate: () => DK.checkout.unlocate(state),
+    demo: async () => {
+      for (const p of DK.seed.demoProducts) await DK.store.saveProduct(p);
+    },
+  };
+
+  document.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-action]');
+    if (target && actions[target.dataset.action]) actions[target.dataset.action](target);
+  });
+
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawer.classList.contains('is-open')) closeMenu(); });
+  drawer.addEventListener('click', (e) => { if (e.target.closest('a[href^="#/"]')) closeMenu(); });
+  drawer.addEventListener('change', (event) => {
+    const el = event.target.closest('[data-pref]');
+    if (el) DK.prefs.set({ [el.dataset.pref]: el.checked });
+  });
+
+  main.addEventListener('input', (event) => {
+    if (event.target.closest('#checkout')) { DK.checkout.input(event, state); return; }
+    if (event.target.closest('#account-form')) { DK.account.input(event); return; }
+    if (event.target.closest('[data-search]')) {
+      query = event.target.value;
+      if (route.name !== 'search') {
+        if (query.trim()) location.hash = '#/search';
+        return;
+      }
+      main.querySelector('[data-results]').innerHTML = DK.views.searchResults(state, query, limit);
+    }
+  });
+  /* صورة التحويل: اختيار من المعرض أو سحب وإفلات */
+  main.addEventListener('change', (event) => {
+    const input = event.target.closest('[data-receipt-file]');
+    if (input) { DK.receipt.pick(input.dataset.receiptFile, input.files[0]); input.value = ''; }
+  });
+  main.addEventListener('dragover', (event) => { if (event.target.closest('[data-drop]')) event.preventDefault(); });
+  main.addEventListener('drop', (event) => {
+    const zone = event.target.closest('[data-drop]');
+    if (!zone) return;
+    event.preventDefault();
+    DK.receipt.pick(zone.dataset.drop, event.dataTransfer.files[0]);
+  });
+  main.addEventListener('change', (event) => {
+    if (event.target.closest('#checkout')) DK.checkout.input(event, state);
+  });
+  main.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (event.target.id === 'checkout') DK.checkout.submit(event.target, state);
+    else if (event.target.id === 'account-form') DK.account.submit(event.target);
+    else if (event.target.matches('[data-search]')) {
+      query = event.target.q.value;
+      if (route.name !== 'search') location.hash = '#/search'; else event.target.q.blur();
+    }
+  });
+
+  function failed(err) {
+    console.error(err);
+    state.error = 'تعذّر تحميل البيانات. تأكد من الإنترنت وحدّث الصفحة.';
+    state.loaded.products = true;
+    refresh();
+  }
+
+  async function start() {
+    DK.ui.fillIcons();
+    DK.router.start(onRoute);
+    DK.receipt.start(() => {
+      if (!['done', 'orders'].includes(route.name)) return;
+      const y = window.scrollY;
+      draw();
+      window.scrollTo(0, y);
+    });
+    try {
+      const store = await DK.connectStore({ cache: true, auth: true });
+      if (store.customer) DK.account.start(store, onAccount);
+      store.watchSettings((s) => { state.settings = DK.mergeSettings(s); refresh(); }, failed);
+      store.watchCategories((c) => { if (c.length) state.categories = c; refresh(); }, failed);
+      store.watchProducts((p) => { state.products = p; state.loaded.products = true; refresh(); }, failed);
+    } catch (err) {
+      failed(err);
+    }
+    syncTracking();
+    DK.install.listen(updateInstall);
+    DK.registerWorker();
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'dk.cart.v1') { DK.cart.reload(); refresh(); }
+      if (e.key === 'dk.favs.v1') { DK.favs.reload(); refresh(); }
+      if (e.key === 'dk.orders.v1') { DK.history.reload(); refresh(); }
+    });
+    setInterval(updateStatus, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) updateStatus(); });
+  }
+
+  start();
+})(window.DK);

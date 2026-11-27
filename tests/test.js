@@ -1,0 +1,146 @@
+/* اختبارات المنطق دون أي مكتبات: node tests/test.js */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const nodeCrypto = require('crypto');
+
+global.window = global;
+if (!global.crypto) global.crypto = nodeCrypto.webcrypto;
+const memory = {};
+global.localStorage = { getItem: (k) => (k in memory ? memory[k] : null), setItem: (k, v) => { memory[k] = String(v); } };
+global.addEventListener = () => {};
+
+const root = path.join(__dirname, '..');
+['js/config.js', 'js/data/categories.js', 'js/data/demo-products.js', 'js/core/utils.js', 'js/core/hours.js',
+  'js/core/order.js', 'js/shop/account.js', 'js/core/store-local.js', 'js/core/data-store.js', 'js/core/router.js']
+  .forEach((f) => require(path.join(root, f)));
+const { DK } = global;
+const U = DK.utils;
+const O = DK.order;
+const settings = DK.mergeSettings();
+const date = (time) => new Date(`2026-01-15T${time}:00+03:00`);
+const at = (time) => DK.hours.status(date(time)).isOpen;
+
+(async () => {
+  // الدوام
+  assert.strictEqual(at('08:59'), false);
+  assert.strictEqual(at('09:00'), true);
+  assert.strictEqual(at('23:59'), true);
+  assert.strictEqual(at('00:00'), false);
+  assert.strictEqual(DK.hours.range(), 'من 9 صباحاً حتى 12 ليلاً');
+  const overnight = { ...DK.config, hours: { open: '09:00', close: '02:00' } };
+  assert.strictEqual(DK.hours.status(date('01:00'), overnight).isOpen, true);
+
+  // المبالغ والنصوص
+  assert.strictEqual(U.formatPiasters(250), '25 قرشاً');
+  assert.strictEqual(U.formatMoney(1255), '1.255 د.أ');
+  assert.strictEqual(U.parseDinars('٠٫٢٥'), 250);
+  assert.strictEqual(U.parseDinars('1,5'), 1500);
+  assert.strictEqual(U.parseDinars('-1'), null);
+  assert.strictEqual(U.parseDinars('abc'), null);
+  assert.strictEqual(U.normalizeArabic('أَرُزّ مصرية'), 'ارز مصريه');
+  assert.strictEqual(U.safeImage('javascript:alert(1)'), '');
+  assert.strictEqual(U.safeImage('data:image/jpeg;base64,AAAA'), 'data:image/jpeg;base64,AAAA');
+  assert.strictEqual(U.escapeHtml('<b a="1">'), '&lt;b a=&quot;1&quot;&gt;');
+
+  // الهاتف
+  ['0791234567', '+962 79 123 4567', '00962791234567', '٠٧٩١٢٣٤٥٦٧'].forEach((p) => assert.strictEqual(O.normalizePhone(p), '0791234567'));
+  assert.strictEqual(O.normalizePhone('12345'), null);
+
+  // الطلب
+  const products = DK.seed.demoProducts;
+  const form = { name: 'أحمد', phone: '0791234567', address: 'قرب المسجد', fulfillment: 'delivery', inCamp: true, timing: 'now', payment: 'cash' };
+  const cart = { 'demo-1': 2, missing: 1 };
+  const ok = O.build(form, cart, products, settings, date('12:00'));
+  assert.deepStrictEqual(ok.errors, {});
+  assert.strictEqual(ok.order.subtotal, 1000);
+  assert.strictEqual(ok.order.total, 1250);
+  assert.strictEqual(O.build({ ...form, fulfillment: 'pickup' }, cart, products, settings, date('12:00')).order.total, 1000);
+  assert.ok(O.build(form, cart, products, settings, date('03:00')).errors.time);
+  assert.ok(O.build(form, {}, products, settings, date('12:00')).errors.form);
+  assert.ok(O.build({ ...form, inCamp: false }, cart, products, settings, date('12:00')).errors.inCamp);
+  assert.ok(O.build({ ...form, address: '' }, cart, products, settings, date('12:00')).errors.address);
+  const later = O.build({ ...form, timing: 'later', day: '0', time: '10:00' }, cart, products, settings, date('03:00'));
+  assert.strictEqual(later.order.timing.at, date('10:00').getTime());
+  assert.ok(O.build({ ...form, timing: 'later', day: '0', time: '10:00' }, cart, products, settings, date('12:00')).errors.time);
+  const zoned = DK.mergeSettings({ deliveryZone: { lat: 31.7, lng: 35.8, radiusM: 500 } });
+  assert.ok(O.build({ ...form, location: { lat: 31.75, lng: 35.8, accuracy: 20 } }, cart, products, zoned, date('12:00')).errors.location);
+  assert.ok(O.build({ ...form, location: { lat: 31.701, lng: 35.8, accuracy: 20 } }, cart, products, zoned, date('12:00')).order);
+  const text = O.message({ ...ok.order, number: '123456' }, settings);
+  assert.ok(text.includes('123456') && text.includes('1.25 د.أ'));
+  assert.ok(O.whatsappUrl('0791234567', 'x').startsWith('https://wa.me/962791234567?'));
+
+  // الحد الأدنى للطلب
+  const minSettings = DK.mergeSettings({ minOrderFils: 2000 });
+  assert.ok(O.build(form, cart, products, minSettings, date('12:00')).errors.form);
+  assert.ok(O.build(form, { 'demo-1': 10 }, products, minSettings, date('12:00')).order);
+  assert.strictEqual(O.build(form, cart, products, settings, date('12:00')).errors.form, undefined);
+  assert.strictEqual(O.steps('delivery').length, 4);
+  assert.strictEqual(O.steps('pickup').length, 3);
+
+  // المخزن التجريبي
+  const store = await DK.connectStore();
+  assert.strictEqual(store.mode, 'demo');
+  await store.saveProduct(products[0]);
+  let list;
+  store.watchProducts((p) => { list = p; })();
+  assert.strictEqual(list.length, 1);
+  const saved = await store.createOrder({ ...ok.order, number: '123456' });
+  await store.setOrderStatus(saved.id, 'accepted');
+  store.watchOrders('driver', (o) => { list = o; })();
+  assert.strictEqual(list[0].status, 'accepted');
+  await store.setOrderStatus(saved.id, 'done');
+  store.watchOrders('driver', (o) => { list = o; })();
+  assert.strictEqual(list.length, 0);
+
+  // سجل الطلبات وإعادة الطلب والمفضلة والمتابعة
+  ['js/shop/cart.js', 'js/shop/history.js', 'js/shop/favorites.js'].forEach((f) => require(path.join(root, f)));
+  DK.history.add({ ...saved, items: ok.order.items });
+  assert.strictEqual(DK.history.all().length, 1);
+  assert.strictEqual(DK.history.update(saved.id, { status: 'accepted', paid: true }), true);
+  assert.strictEqual(DK.history.update(saved.id, { status: 'accepted', paid: true }), false);
+  const re = DK.history.reorder(saved.id, products);
+  assert.ok(re.added >= 1);
+  assert.ok(DK.cart.qty('demo-1') >= 2);
+  assert.strictEqual(DK.favs.toggle('demo-1'), true);
+  assert.strictEqual(DK.favs.count(products), 1);
+  assert.strictEqual(DK.favs.toggle('demo-1'), false);
+  let seen;
+  const off = store.watchOrder(saved.id, (o) => { seen = o; });
+  assert.strictEqual(seen.id, saved.id);
+  await store.setOrderPaid(saved.id, true);
+  assert.strictEqual(seen.paid, true);
+  off();
+
+  // طلب «وفّره بأقرب وقت»
+  let reqs = [];
+  const offReq = store.watchRequests((l) => { reqs = l; });
+  await store.requestProduct({ productId: 'demo-9', name: 'منتج ناقص', unit: 'علبة' });
+  await store.requestProduct({ productId: 'demo-9', name: 'منتج ناقص', unit: 'علبة' });
+  await store.requestProduct({ productId: 'demo-8', name: 'آخر', unit: '' });
+  assert.strictEqual(reqs.length, 3);
+  await store.deleteRequests('demo-9');
+  assert.deepStrictEqual(reqs.map((r) => r.productId), ['demo-8']);
+  offReq();
+
+  // الموجّه
+  assert.deepStrictEqual(DK.router.parse('#/category/sweets'), { name: 'category', param: 'sweets' });
+  assert.strictEqual(DK.router.parse('#/category/%').param, null);
+
+  // الملفات المشار إليها موجودة
+  ['index.html', 'admin.html', 'driver.html'].forEach((page) => {
+    const html = fs.readFileSync(path.join(root, page), 'utf8');
+    [...html.matchAll(/(?:src|href)="((?:js|css|assets)\/[^"]+|manifest\.webmanifest)"/g)]
+      .forEach((m) => assert.ok(fs.existsSync(path.join(root, m[1])), `ملف مفقود: ${m[1]}`));
+  });
+  // حساب الزبون: رقم أو بريد -> بريد لـ Firebase
+  const P = DK.account.parse;
+  assert.deepStrictEqual(P('0791234567'), { email: '0791234567@phone.dukkan-alkhal.com', kind: 'phone', id: '0791234567' });
+  assert.strictEqual(P('+962 79 123 4567').email, '0791234567@phone.dukkan-alkhal.com');
+  assert.strictEqual(P('٠٧٩١٢٣٤٥٦٧').id, '0791234567');
+  assert.strictEqual(P(' Ali@Mail.com ').email, 'ali@mail.com');
+  assert.ok(P('12345').error);
+  assert.ok(P('abc@x').error);
+  assert.ok(P('').error);
+  console.log('نجحت جميع الاختبارات');
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -1,0 +1,122 @@
+// الصق هذا المحتوى في Firebase Console > Firestore Database > Rules ثم اضغط Publish
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function staffPath() { return /databases/$(database)/documents/staff/$(request.auth.uid); }
+    function isStaff() { return request.auth != null && exists(staffPath()); }
+    function isAdmin() { return isStaff() && get(staffPath()).data.role == 'admin'; }
+    function isDriver() { return isStaff() && get(staffPath()).data.role == 'driver'; }
+
+    // صلاحيات الموظفين تُضاف يدوياً من Firebase Console فقط
+    match /staff/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /products/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /categories/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /settings/{id}   { allow read: if true; allow write: if isAdmin(); }
+
+    function validText(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function validOrder(o) {
+      return o.keys().hasOnly(['number', 'createdAt', 'status', 'customer', 'fulfillment', 'timing', 'payment', 'items', 'subtotal', 'deliveryFee', 'total'])
+        && o.keys().hasAll(['number', 'createdAt', 'status', 'customer', 'fulfillment', 'timing', 'payment', 'items', 'subtotal', 'deliveryFee', 'total'])
+        && o.status == 'new'
+        && o.createdAt == request.time
+        && o.number is string && o.number.matches('^[0-9]{6}$')
+        && o.fulfillment in ['delivery', 'pickup']
+        && o.payment in ['cash', 'cliq']
+        && o.customer.keys().hasOnly(['name', 'phone', 'address', 'notes', 'location'])
+        && validText(o.customer.name, 2, 60)
+        && o.customer.phone is string && o.customer.phone.matches('^07[789][0-9]{7}$')
+        && validText(o.customer.address, 0, 300)
+        && validText(o.customer.notes, 0, 500)
+        && (o.customer.location == null
+            || (o.customer.location.lat is number && o.customer.location.lng is number))
+        && o.timing.type in ['now', 'later']
+        && (o.timing.at == null || o.timing.at is int)
+        && o.items is list && o.items.size() >= 1 && o.items.size() <= 60
+        && o.subtotal is int && o.subtotal > 0
+        && o.deliveryFee is int && o.deliveryFee >= 0
+        && (o.fulfillment == 'delivery' || o.deliveryFee == 0)
+        && o.total == o.subtotal + o.deliveryFee;
+    }
+
+    // المندوب يغيّر الحالة فقط: جديد -> مقبول أو ملغي (رفض)، ثم مقبول -> في الطريق -> مكتمل
+    function driverStep() {
+      return resource.data.fulfillment == 'delivery'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && ((resource.data.status == 'new' && request.resource.data.status in ['accepted', 'cancelled'])
+            || (resource.data.status == 'accepted' && request.resource.data.status == 'delivering')
+            || (resource.data.status == 'delivering' && request.resource.data.status == 'done'));
+    }
+
+    // حسابات الزبائن: كل زبون يكتب سجله مرة واحدة ويقرأ سجله فقط؛ المدير يقرأ الكل.
+    // كلمات السر لا تُحفظ هنا أبداً، بل في Firebase Authentication مشفّرة.
+    match /customers/{uid} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['identifier', 'kind', 'createdAt'])
+        && validText(request.resource.data.identifier, 5, 120)
+        && request.resource.data.kind in ['phone', 'email'];
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // صور تحويل CliQ: يرفعها الزبون المسجّل مرة واحدة لكل طلب CliQ فعّال، ويقرؤها الموظفون فقط
+    match /receipts/{orderId} {
+      allow create, update: if request.auth != null
+        && exists(/databases/$(database)/documents/orders/$(orderId))
+        && get(/databases/$(database)/documents/orders/$(orderId)).data.payment == 'cliq'
+        && get(/databases/$(database)/documents/orders/$(orderId)).data.status in ['new', 'accepted', 'delivering']
+        && get(/databases/$(database)/documents/orders/$(orderId)).data.get('hasReceipt', false) == false
+        && request.resource.data.keys().hasOnly(['image', 'createdAt'])
+        && request.resource.data.image is string
+        && request.resource.data.image.size() > 100 && request.resource.data.image.size() < 400000;
+      allow get: if isStaff();
+      allow list: if false;
+      allow delete: if isAdmin();
+    }
+
+    // الزبون يضع علامة hasReceipt فقط على طلب CliQ الخاص به (لا يغيّر شيئاً آخر)
+    function customerReceiptFlag() {
+      return request.auth != null
+        && resource.data.payment == 'cliq'
+        && resource.data.get('hasReceipt', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasReceipt'])
+        && request.resource.data.hasReceipt == true;
+    }
+
+    // طلبات «ضيفها» لمنتج غير متوفر: أي زائر يرسل (إنشاء فقط)، والمدير وحده يقرأ ويحذف
+    match /productRequests/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['productId', 'name', 'unit', 'createdAt'])
+        && validText(request.resource.data.productId, 1, 60)
+        && validText(request.resource.data.name, 1, 80)
+        && validText(request.resource.data.unit, 0, 40)
+        && request.resource.data.createdAt == request.time;
+      allow get, list: if isAdmin();
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /orders/{id} {
+      // إرسال الطلب يتطلب زبوناً مسجّل الدخول
+      allow create: if request.auth != null && validOrder(request.resource.data);
+      // الزبون يتتبع طلبه بمعرّفه (عشوائي طويل لا يُخمَّن). قائمة الطلبات للموظفين فقط.
+      allow get: if true;
+      allow list: if isAdmin() || (isDriver() && resource.data.fulfillment == 'delivery'
+                     && resource.data.status in ['new', 'accepted', 'delivering', 'done']);
+      allow update: if (isAdmin()
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'paid'])
+                        && request.resource.data.get('paid', false) is bool
+                        && request.resource.data.status in ['new', 'accepted', 'delivering', 'done', 'cancelled'])
+                    || (isDriver() && driverStep())
+                    || customerReceiptFlag();
+      allow delete: if isAdmin();
+    }
+  }
+}
