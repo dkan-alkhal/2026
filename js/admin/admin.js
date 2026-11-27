@@ -12,6 +12,7 @@
 
   DK.staff.start(['admin'], async (store) => {
     const state = { orders: [], products: [], categories: [], requests: [], settings: DK.mergeSettings() };
+    DK.alert.init();
     let tab = 'orders';
     let filter = 'new';
     let search = '';
@@ -19,7 +20,6 @@
     let sound = false;
     let seeded = false;
     let dirty = false; // يمنع مسح حقول الإعدادات أثناء الكتابة
-    const detect = DK.staff.newOrderDetector();
     const detectRequest = DK.staff.newOrderDetector();
 
     /* تنفيذ عملية حفظ مع رسالة واضحة */
@@ -688,7 +688,7 @@
     store.watchProducts((list) => { state.products = list; update(['products', 'categories', 'orders']); }, failed);
     store.watchOrders('admin', (list) => {
       state.orders = list;
-      if (detect(list, (o) => o.status === 'new')) { DK.staff.beep(); DK.ui.toast('وصل طلب جديد'); }
+      DK.alert.sync(list.filter((o) => o.status === 'new'));
       update(['orders']);
     }, failed);
     store.watchRequests((list) => {

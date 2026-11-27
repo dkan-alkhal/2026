@@ -69,3 +69,20 @@ body.staff { --tabbar-h: 66px; }
 .receiptview small { display: block; color: var(--muted); margin-top: .2rem; }
 .receiptview.is-zoom { position: fixed; inset: 0; z-index: 100; margin: 0; padding: 1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgb(0 0 0 / .85); cursor: zoom-out; }
 .receiptview.is-zoom img { max-height: 90vh; height: auto; width: auto; max-width: 100%; }
+
+/* ===== شريط تفعيل الاستقبال وإنذار الطلب الجديد ===== */
+.alertbar { position: sticky; top: 66px; z-index: 14; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem .8rem; padding: .6rem 1rem; background: var(--danger); color: #fff; font-weight: 800; text-align: center; }
+.alertbar.is-on { background: #1f7a43; font-weight: 700; padding-block: .35rem; font-size: .9rem; }
+.alertbar button { min-height: 44px; padding: .4rem 1.1rem; border: 0; border-radius: 10px; background: #fff; color: var(--text); font: inherit; font-weight: 800; cursor: pointer; }
+.alertbar.is-on button { min-height: 34px; }
+.alertbar small { flex-basis: 100%; font-weight: 500; }
+.alarm { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 1.5rem; background: #c81e45; animation: alarm-flash .7s steps(1) infinite; }
+.alarm__box { width: min(480px, 100%); text-align: center; color: #fff; }
+.alarm__bell { font-size: 5rem; line-height: 1; animation: alarm-shake .5s ease-in-out infinite; }
+.alarm h2 { font-size: clamp(2.2rem, 10vw, 3.4rem); color: #fff; margin: .4rem 0; }
+.alarm h2::before { display: none; }
+.alarm__text { font-size: 1.3rem; font-weight: 800; margin-bottom: 1.6rem; }
+.alarm__btn { width: 100%; min-height: 72px; border: 0; border-radius: 18px; background: #fff; color: #c81e45; font: inherit; font-size: 1.6rem; font-weight: 800; cursor: pointer; }
+@keyframes alarm-flash { 0%, 100% { background: #c81e45; } 50% { background: #dc4c00; } }
+@keyframes alarm-shake { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+@media (prefers-reduced-motion: reduce) { .alarm, .alarm__bell { animation: none; } }

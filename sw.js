@@ -4,7 +4,7 @@
  * لا تمس طلبات Firebase ولا أي موقع خارجي.
  * عند تعديل الملفات يكفي رفعها؛ غيّر CACHE إن أردت تفريغ التخزين القديم.
  */
-const CACHE = 'dukkan-shell-v3';
+const CACHE = 'dukkan-shell-v4';
 const SHELL = ['./', 'index.html', 'css/styles.css', 'manifest.webmanifest', 'assets/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -41,5 +41,18 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(req).then((hit) => hit || (req.mode === 'navigate' ? caches.match('index.html') : undefined))),
+  );
+});
+
+/* الضغط على إشعار الطلب يفتح التطبيق أو يعيده للواجهة */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || './driver.html';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const hit = list.find((c) => c.url.includes(target.replace('./', '')));
+      if (hit) return hit.focus();
+      return self.clients.openWindow(target);
+    }),
   );
 });

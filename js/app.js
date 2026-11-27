@@ -370,6 +370,7 @@
     }
     syncTracking();
     DK.install.listen(updateInstall);
+    DK.install.offer();
     DK.registerWorker();
     window.addEventListener('storage', (e) => {
       if (e.key === 'dk.cart.v1') { DK.cart.reload(); refresh(); }

@@ -41,6 +41,36 @@
     },
   };
 
+  /* نافذة تثبيت تظهر للزائر بعد ثوانٍ من دخوله، وإن أغلقها لا تعود قبل 3 أيام */
+  const SNOOZE_KEY = 'dk.install.snooze.v1';
+  const SNOOZE_MS = 3 * 86400000;
+  function offer() {
+    const sheet = document.getElementById('install-sheet');
+    if (!sheet) return;
+    const note = sheet.querySelector('[data-install-note]');
+    const yes = sheet.querySelector('[data-install-yes]');
+    const snoozed = () => Number(DK.utils.local.get(SNOOZE_KEY, 0)) > Date.now();
+    const close = (snooze) => {
+      sheet.hidden = true;
+      if (snooze) DK.utils.local.set(SNOOZE_KEY, Date.now() + SNOOZE_MS);
+    };
+    const show = () => {
+      if (!sheet.hidden || snoozed() || !install.available()) return;
+      note.textContent = deferred ? 'يفتح بضغطة من شاشة هاتفك مثل أي تطبيق، وأسرع بكثير.' : install.hint();
+      yes.textContent = deferred ? 'ثبّت التطبيق' : 'فهمت';
+      sheet.hidden = false;
+    };
+    yes.addEventListener('click', async () => {
+      if (deferred) { const ok = await install.prompt(); close(!ok); return; }
+      close(true);
+    });
+    sheet.querySelector('[data-install-no]').addEventListener('click', () => close(true));
+    window.addEventListener('appinstalled', () => close(false));
+    window.addEventListener('beforeinstallprompt', () => setTimeout(show, 1500));
+    setTimeout(show, 3000);
+  }
+  install.offer = offer;
+
   /* خدمة العمل: تُسرّع الفتح وتعرض الواجهة دون إنترنت. البيانات والطلبات دائماً من الشبكة */
   function registerWorker() {
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;

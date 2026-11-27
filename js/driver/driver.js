@@ -5,9 +5,9 @@
   const main = document.getElementById('main');
 
   DK.staff.start(['driver', 'admin'], (store) => {
+    DK.alert.init();
     let orders = [];
     let sound = false;
-    const detect = DK.staff.newOrderDetector();
     const busy = new Set();
 
     const button = (o, next, label, cls = 'btn--accent') =>
@@ -32,7 +32,7 @@
           <h1>طلبات التوصيل <span class="count">${list.length}</span></h1>
           <button type="button" class="btn btn--ghost btn--sm" id="sound">${sound ? 'التنبيه مفعّل' : 'فعّل صوت التنبيه'}</button>
         </div>
-        <p class="muted">أبقِ هذه الصفحة مفتوحة حتى يصلك التنبيه.</p>
+        <p class="muted">فعّل «استقبال الطلبات» من الشريط أعلاه وأبقِ التطبيق مفتوحاً حتى يصلك الإنذار.</p>
         <div class="orders">${list.length ? list.map((o) => DK.staff.orderCard(o, actions(o))).join('') : '<div class="blank"><p>لا توجد طلبات توصيل الآن.</p></div>'}</div>`;
       document.title = `${list.length ? `(${list.length}) ` : ''}التوصيل | دكان الخال`;
     }
@@ -57,11 +57,8 @@
 
     store.watchOrders('driver', (list) => {
       orders = list;
-      // ننبّه عند وصول طلب جديد
-      if (detect(list.map((o) => ({ ...o, id: `${o.id}:${o.status}` })), (o) => o.status === 'new')) {
-        DK.staff.beep();
-        DK.ui.toast('يوجد طلب توصيل جديد');
-      }
+      // إنذار قوي لكل طلب جديد، يستمر حتى يضغط «شفت الطلب»
+      DK.alert.sync(list.filter((o) => o.status === 'new'));
       draw();
     }, () => { main.innerHTML = '<p class="notice">تعذّر تحميل الطلبات. تأكد من الإنترنت والصلاحيات ثم حدّث الصفحة.</p>'; });
     draw();
