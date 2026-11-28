@@ -166,7 +166,7 @@
             .orderBy('createdAt', 'desc').limit(200)
             .onSnapshot((s) => cb(s.docs.map((d) => {
               const x = d.data({ serverTimestamps: 'estimate' });
-              return { id: d.id, from: x.from, text: x.text, voice: !!x.voice, dur: x.dur, wave: x.wave, createdAt: toMs(x.createdAt) };
+              return { id: d.id, from: x.from, text: x.text, voice: !!x.voice, dur: x.dur, wave: x.wave, loc: x.loc || null, createdAt: toMs(x.createdAt) };
             }).reverse()), fail(onError)),
           watchChats: (cb, onError) => watch(col('chats').orderBy('lastAt', 'desc').limit(100), (s) => s.docs.map(summary), cb, onError),
 
@@ -181,18 +181,19 @@
            * message: { text } أو { voice: { data, dur, wave } }.
            * known: هل مستند المحادثة موجود؟ (undefined = نسأل الخادم)
            */
-          async sendAsUser(uid, { text, voice, name, identifier, exists }) {
+          async sendAsUser(uid, { text, voice, loc, name, identifier, exists }) {
             const ref = chatDoc(uid);
             const known = exists === undefined ? (await ref.get()).exists : exists;
             const at = stamp();
             const batch = db.batch();
             const msg = ref.collection('messages').doc();
-            const last = voice ? voiceLabel(voice.dur) : preview(text);
+            const last = voice ? voiceLabel(voice.dur) : loc ? '📍 موقعي' : preview(text);
             if (voice) {
               sentAudio.set(msg.id, voice.data);
               batch.set(ref.collection('audio').doc(msg.id), { data: voice.data, createdAt: at });
               batch.set(msg, { from: 'user', voice: true, dur: voice.dur, wave: voice.wave, createdAt: at });
-            } else batch.set(msg, { from: 'user', text, createdAt: at });
+            } else if (loc) batch.set(msg, { from: 'user', loc: { lat: loc.lat, lng: loc.lng }, createdAt: at });
+            else batch.set(msg, { from: 'user', text, createdAt: at });
             if (known) batch.update(ref, { lastMessage: last, lastAt: at, lastFrom: 'user', adminUnread: true });
             else {
               batch.set(ref, {

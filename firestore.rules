@@ -193,7 +193,12 @@ service cloud.firestore {
                   && request.resource.data.keys().hasAll(['from', 'voice', 'dur', 'wave', 'createdAt'])
                   && request.resource.data.voice == true
                   && request.resource.data.dur is int && request.resource.data.dur >= 1 && request.resource.data.dur <= 65
-                  && validText(request.resource.data.wave, 1, 60)));
+                  && validText(request.resource.data.wave, 1, 60))
+              || (request.auth.uid == uid && request.resource.data.from == 'user'
+                  && request.resource.data.keys().hasOnly(['from', 'loc', 'createdAt'])
+                  && request.resource.data.loc.keys().hasOnly(['lat', 'lng'])
+                  && request.resource.data.loc.lat is number && request.resource.data.loc.lat >= -90 && request.resource.data.loc.lat <= 90
+                  && request.resource.data.loc.lng is number && request.resource.data.loc.lng >= -180 && request.resource.data.loc.lng <= 180));
         allow update: if false;
         allow delete: if isAdmin();
       }

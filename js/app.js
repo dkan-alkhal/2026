@@ -143,9 +143,27 @@
     }
   }
 
+  /* الشات على الهاتف: يتبع الشاشة المرئية عند فتح الكيبورد (فلا يقفز ولا ينزلق الرأس)،
+     ويمنع تكبير الصفحة أثناء الكتابة داخل الشات فقط؛ بقية الموقع يبقى التكبير فيه متاحاً. */
+  const vv = window.visualViewport;
+  const viewportMeta = document.querySelector('meta[name="viewport"]');
+  const viewportBase = viewportMeta ? viewportMeta.content : '';
+  let lastVvHeight = 0;
+  function fitChat() {
+    const on = document.body.classList.contains('is-chat');
+    if (viewportMeta) viewportMeta.content = on ? `${viewportBase}, maximum-scale=1` : viewportBase;
+    if (!on || !vv) { document.body.style.height = ''; lastVvHeight = 0; return; }
+    document.body.style.height = `${Math.round(vv.height)}px`;
+    if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
+    if (lastVvHeight && Math.abs(vv.height - lastVvHeight) > 80) DK.chat.scrollEnd();
+    lastVvHeight = vv.height;
+  }
+  if (vv) { vv.addEventListener('resize', fitChat); vv.addEventListener('scroll', fitChat); }
+
   function draw() {
     main.innerHTML = view();
     document.body.classList.toggle('is-chat', route.name === 'chat');
+    fitChat();
     if (route.name === 'checkout') DK.checkout.mount(state);
     if (route.name === 'chat') DK.chat.mount();
     updateStatus();

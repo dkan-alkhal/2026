@@ -22,6 +22,7 @@
     hangup: svg('<path d="M12 8.500c-2.700 0-5.200.800-7.300 2.200a1.500 1.500 0 0 0-.450 2l1.300 2.100a1.200 1.200 0 0 0 1.500.500l2.400-1a1.200 1.200 0 0 0 .750-1.100V10.800a10.500 10.500 0 0 1 3.600 0v1.400c0 .500.300.950.750 1.100l2.400 1a1.200 1.200 0 0 0 1.500-.500l1.300-2.100a1.500 1.500 0 0 0-.450-2A14 14 0 0 0 12 8.500Z"/>'),
     mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
     micOff: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M4 4l16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+    speaker: svg('<path d="M4 9.500v5h3.500l5 4v-13l-5 4Z"/><path d="M16 8.500a5 5 0 0 1 0 7M18.500 6a8.500 8.500 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
   };
 
   const supported = () => typeof RTCPeerConnection !== 'undefined' && typeof navigator !== 'undefined'
@@ -129,6 +130,7 @@
       else if (act === 'decline') finish('declined', true);
       else if (act === 'end') { if (S && S.phase === 'calling') finish('missed', true, 'cancel'); else finish('ended', true); }
       else if (act === 'mute') toggleMute();
+      else if (act === 'speaker') toggleSpeaker();
     });
   }
 
@@ -162,6 +164,7 @@
           <button type="button" class="callbtn callbtn--no" data-call="decline" aria-label="رفض">${ICON.hangup}<span>رفض</span></button>
           <button type="button" class="callbtn callbtn--yes" data-call="answer" aria-label="ردّ">${ICON.phone}<span>ردّ</span></button>`
         : `
+          <button type="button" class="callbtn callbtn--mute${S.speaker ? ' is-on' : ''}" data-call="speaker" aria-pressed="${S.speaker ? 'true' : 'false'}" aria-label="مكبر الصوت">${ICON.speaker}<span>مكبر الصوت</span></button>
           <button type="button" class="callbtn callbtn--mute${S.muted ? ' is-on' : ''}" data-call="mute" aria-pressed="${S.muted ? 'true' : 'false'}" aria-label="كتم الميكروفون">${S.muted ? ICON.micOff : ICON.mic}<span>${S.muted ? 'مكتوم' : 'كتم'}</span></button>
           <button type="button" class="callbtn callbtn--no" data-call="end" aria-label="إنهاء المكالمة">${ICON.hangup}<span>إنهاء</span></button>`}
       </div>`;
@@ -184,6 +187,45 @@
     paint();
   }
 
+  /*
+   * مكبر الصوت: يعمل على كل الأجهزة. الصوت الوارد يمر عبر مضخّم (Web Audio) فيرتفع بوضوح عند التفعيل،
+   * وإن سمح المتصفح باختيار المخرج (setSinkId) نحوّله للمكبر أيضاً. آيفون لا يسمح للموقع باختيار المخرج لكن التضخيم يعمل.
+   */
+  const BOOST = 2.6;
+  function routeRemote(c, stream) {
+    audio.srcObject = stream;
+    try {
+      if (actx && actx.state === 'running') {
+        c.src = actx.createMediaStreamSource(stream);
+        c.gain = actx.createGain();
+        c.gain.gain.value = c.speaker ? BOOST : 1;
+        const comp = actx.createDynamicsCompressor(); // يمنع التشويش عند التضخيم
+        c.src.connect(c.gain).connect(comp).connect(actx.destination);
+        audio.muted = true; // الصوت يخرج من المضخّم فقط
+      } else audio.muted = false;
+    } catch (err) { console.warn('boost', err); audio.muted = false; }
+    audio.play().catch(() => {});
+  }
+
+  async function toggleSpeaker() {
+    if (!S || !audio) return;
+    S.speaker = !S.speaker;
+    if (S.gain) S.gain.gain.value = S.speaker ? BOOST : 1;
+    else audio.volume = 1;
+    paint();
+    if (typeof audio.setSinkId === 'function' && navigator.mediaDevices.enumerateDevices) {
+      try {
+        let id = '';
+        if (S.speaker) {
+          const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
+          const spk = outs.find((d) => /speaker|مكبر/i.test(d.label));
+          id = spk ? spk.deviceId : '';
+        }
+        await audio.setSinkId(id);
+      } catch (err) { /* التضخيم يكفي */ }
+    }
+  }
+
   /* ---------------- الاتصال ---------------- */
 
   async function getMic() {
@@ -203,8 +245,7 @@
       cfg.store.call.addIce(c.uid, { callId: c.callId, from: cfg.role, c: JSON.stringify(e.candidate.toJSON()) }).catch((err) => console.warn('ice', err));
     };
     pc.ontrack = (e) => {
-      audio.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
-      audio.play().catch(() => {});
+      routeRemote(c, (e.streams && e.streams[0]) || new MediaStream([e.track]));
     };
     pc.onconnectionstatechange = () => {
       if (S !== c) return;
@@ -255,10 +296,11 @@
       clearTimeout(c.ringTimeout);
       clearTimeout(c.dropTimer);
       if (c.offIce) c.offIce();
+      if (c.src) { try { c.src.disconnect(); c.gain.disconnect(); } catch (err) { /* لا شيء */ } }
       if (c.stream) c.stream.getTracks().forEach((t) => t.stop());
       if (c.pc) { c.pc.onicecandidate = null; c.pc.ontrack = null; c.pc.onconnectionstatechange = null; try { c.pc.close(); } catch (err) { /* مغلق */ } }
     }
-    if (audio) { audio.pause(); audio.srcObject = null; }
+    if (audio) { audio.pause(); audio.srcObject = null; audio.muted = false; }
     paint();
   }
 

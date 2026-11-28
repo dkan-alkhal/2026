@@ -165,6 +165,9 @@ const at = (time) => DK.hours.status(date(time)).isOpen;
   const bubbles = C.bubbles([{ from: 'user', text: '<b>hi</b>', createdAt: Date.now() }, { from: 'admin', text: 'أهلاً', createdAt: Date.now() }], 'user');
   assert.ok(bubbles.includes('msg--mine') && bubbles.includes('msg--theirs'));
   assert.ok(bubbles.includes('&lt;b&gt;hi&lt;/b&gt;') && !bubbles.includes('<b>hi</b>'));
+  const locHtml = C.bubbles([{ id: 'l1', from: 'user', loc: { lat: 31.7155, lng: 35.7936 }, createdAt: Date.now() }], 'user');
+  assert.ok(locHtml.includes('msg--loc') && locHtml.includes('maps?q=31.715500,35.793600'));
+  assert.ok(!C.bubbles([{ id: 'l2', from: 'user', loc: { lat: 'x', lng: 1 }, createdAt: Date.now() }], 'user').includes('maps?q'));
   assert.strictEqual((bubbles.match(/chat__day/g) || []).length, 1);
   // الرسائل الصوتية وعلامات القراءة
   const now = Date.now();

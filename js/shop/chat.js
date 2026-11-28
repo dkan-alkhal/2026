@@ -200,6 +200,7 @@
               id: 'chat-form',
               placeholder: 'اكتب رسالتك…',
               label: 'رسالتك',
+              location: true,
               before: `<div class="chat__name" data-chat-name hidden>
                 <input id="chat-name" name="name" maxlength="60" autocomplete="name" aria-label="اسمك (ليعرفك صاحب الدكان)" placeholder="اسمك ليعرفك صاحب الدكان (مثال: أبو أحمد)">
               </div>`,
@@ -218,6 +219,7 @@
       DK.chatUi.bindComposer(form, {
         sendText: (text) => DK.chat.send(form, { text }),
         sendVoice: (voice) => DK.chat.send(form, { voice }),
+        sendLocation: (loc) => DK.chat.send(form, { loc }),
       });
       // الاقتراحات السريعة تملأ خانة الكتابة فقط، والزبون يضغط إرسال
       document.getElementById('chat-msgs').addEventListener('click', (e) => {
@@ -244,12 +246,12 @@
     },
 
     /* يرسل نصاً أو صوتاً؛ يعيد Promise يُرفض عند الفشل ليعيد الشريط النص لصاحبه */
-    send(form, { text, voice }) {
+    send(form, { text, voice, loc }) {
       // نطلب إذن الإشعارات مرة واحدة (من لمسة الزبون) ليصله الرد حتى والموقع بالخلفية
       if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
       const name = form.elements.name.value.trim().slice(0, 60);
       return Promise.resolve(DK.store.chat.sendAsUser(cur.uid, {
-        text, voice, name, identifier: DK.account.label(), exists: cur.chatLoaded ? !!cur.chat : undefined,
+        text, voice, loc, name, identifier: DK.account.label(), exists: cur.chatLoaded ? !!cur.chat : undefined,
       })).then(() => DK.chat.scrollEnd());
     },
   };

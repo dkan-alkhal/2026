@@ -17,7 +17,7 @@
 .callui h2 { margin: 0; max-width: 100%; font-size: 1.7rem; line-height: 1.3; color: #fff; overflow-wrap: anywhere; }
 .callui h2::before { content: none; }
 .callui__status { margin: 0; font-size: 1.1rem; color: rgb(255 255 255 / .75); font-variant-numeric: tabular-nums; }
-.callui__actions { display: flex; justify-content: center; gap: 2.6rem; width: 100%; }
+.callui__actions { display: flex; justify-content: center; gap: 1.8rem; width: 100%; }
 .callbtn { display: flex; flex-direction: column; align-items: center; gap: .5rem; min-width: 76px; padding: 0; font: inherit; font-size: .9rem; color: #fff; background: none; border: 0; cursor: pointer; }
 .callbtn svg { box-sizing: content-box; width: 30px; height: 30px; padding: 1.15rem; border-radius: 50%; background: rgb(255 255 255 / .16); }
 .callbtn--yes svg { background: #25b864; }
@@ -28,3 +28,13 @@
 .callbtn:focus-visible { outline: 3px solid #fff; outline-offset: 6px; border-radius: 12px; }
 body.has-call { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .callui__avatar.is-pulse { animation: none; } }
+
+/* ===== رسالة الموقع بالشات ===== */
+.composer__btn--loc { color: var(--neon); background: #fff; border: 1px solid var(--line); }
+.composer.is-rec .composer__btn--loc { display: none; }
+.composer__btn--loc:disabled { opacity: .5; }
+.msg--loc { display: flex; align-items: center; gap: .6rem; width: min(80%, 16rem); padding: .5rem .65rem 1.4rem; }
+.loc__icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; color: #fff; background: var(--neon); border-radius: 50%; }
+.loc__icon svg { width: 24px; height: 24px; }
+.loc__main { display: flex; flex-direction: column; min-width: 0; }
+.loc__open { color: #1a6fd1; font-size: .9rem; }

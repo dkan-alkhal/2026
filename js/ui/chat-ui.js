@@ -29,6 +29,7 @@
     trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.500a1.500 1.500 0 0 0 1.500 1.500h7a1.500 1.500 0 0 0 1.500-1.500L18 7M9 7V4.500h6V7"/>'),
     tick: svg('<path d="m6 12.500 4 4L18 8"/>'),
     ticks: svg('<path d="m2.500 12.500 4 4L14 8M10 15.500l1 1L20 8"/>'),
+    pin: svg('<path d="M12 21s-7-6.100-7-11.500A7 7 0 0 1 19 9.500C19 14.900 12 21 12 21Z"/><circle cx="12" cy="9.500" r="2.500"/>'),
     back: svg('<path d="M9 5l7 7-7 7"/>'),
   };
 
@@ -68,6 +69,14 @@
       prevFrom = m.from;
       const read = mine && (!opts.otherUnread || lastOtherAt > m.createdAt);
       const meta = `<span class="msg__meta"><time>${esc(fmtTime.format(m.createdAt))}</time>${mine ? `<span class="tick${read ? ' is-read' : ''}" aria-label="${read ? 'تمت القراءة' : 'أُرسلت'}">${read ? I.ticks : I.tick}</span>` : ''}</span>`;
+      if (m.loc && Number.isFinite(m.loc.lat) && Number.isFinite(m.loc.lng)) {
+        const url = `https://www.google.com/maps?q=${m.loc.lat.toFixed(6)},${m.loc.lng.toFixed(6)}`;
+        return `${sep}<div class="msg msg--loc ${cls}">
+          <span class="loc__icon" aria-hidden="true">${I.pin}</span>
+          <div class="loc__main"><strong>الموقع</strong><a class="loc__open" href="${url}" target="_blank" rel="noopener">افتح في الخرائط</a></div>
+          ${meta}
+        </div>`;
+      }
       if (m.voice) {
         const dur = Math.max(1, Math.min(MAX_SECS + 5, Number(m.dur) || 1));
         return `${sep}<div class="msg msg--voice ${cls}" data-mid="${esc(m.id || '')}" data-dur="${dur}">
@@ -268,7 +277,7 @@
   /* ---------------- شريط الكتابة ---------------- */
 
   /* before: HTML إضافي فوق الشريط (مثل خانة الاسم). */
-  function composer({ id = '', placeholder = 'اكتب رسالة', label = 'رسالتك', before = '' } = {}) {
+  function composer({ id = '', placeholder = 'اكتب رسالة', label = 'رسالتك', before = '', location = false } = {}) {
     return `
       <form class="composer" ${id ? `id="${esc(id)}"` : ''} novalidate>
         ${before}
@@ -283,6 +292,7 @@
               <span class="composer__live" data-rec-live aria-hidden="true">${'<i></i>'.repeat(24)}</span>
             </div>
           </div>
+          ${location ? `<button type="button" class="composer__btn composer__btn--loc" data-loc aria-label="أرسل موقعي للإدارة" title="أرسل موقعي">${I.pin}</button>` : ''}
           <button type="button" class="composer__btn" data-mic aria-label="تسجيل رسالة صوتية">${I.mic}</button>
           <button type="submit" class="composer__btn" data-send aria-label="إرسال">${I.send}</button>
         </div>
@@ -369,6 +379,32 @@
         say(err && err.name === 'NotAllowedError' ? 'اسمح للموقع باستخدام المايكروفون من إعدادات المتصفح ثم حاول مرة أخرى.' : 'تعذّر تشغيل المايكروفون على هذا الجهاز.');
       } finally { busy = false; }
     });
+
+    const locBtn = form.querySelector('[data-loc]');
+    if (locBtn) {
+      locBtn.addEventListener('click', () => {
+        if (busy || recorder) return;
+        if (!navigator.geolocation) { say('جهازك لا يدعم تحديد الموقع.'); return; }
+        if (navigator.onLine === false) { say('لا يوجد اتصال بالإنترنت.'); return; }
+        busy = true;
+        locBtn.disabled = true;
+        say('جاري تحديد موقعك…');
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+          try {
+            const r = (n) => Math.round(n * 1e6) / 1e6;
+            await handlers.sendLocation({ lat: r(pos.coords.latitude), lng: r(pos.coords.longitude) });
+            say('');
+          } catch (err) {
+            console.error(err);
+            say('تعذّر إرسال الموقع. تأكد من الإنترنت وحاول مرة أخرى.');
+          } finally { busy = false; locBtn.disabled = false; }
+        }, (err) => {
+          busy = false;
+          locBtn.disabled = false;
+          say(err && err.code === 1 ? 'اسمح للموقع بمعرفة موقعك من إعدادات المتصفح ثم حاول مرة أخرى.' : 'ما قدرنا نحدد موقعك. فعّل الـ GPS وحاول مرة أخرى.');
+        }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
+      });
+    }
 
     form.querySelector('[data-rec-cancel]').addEventListener('click', () => {
       if (recorder) { recorder.cancel(); endRecUi(); }
