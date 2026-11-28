@@ -20,8 +20,16 @@
     return Object.entries(cart)
       .map(([id, qty]) => ({ product: byId.get(id), qty }))
       .filter((l) => l.product && l.product.available && l.qty > 0)
-      .map(({ product: p, qty }) => ({ id: p.id, name: p.name, unit: p.unit || '', price: p.price, qty: Math.min(qty, MAX_QTY) }));
+      .map(({ product: p, qty }) => {
+        const line = { id: p.id, name: p.name, unit: p.unit || '', price: p.price, qty: Math.min(qty, MAX_QTY) };
+        // أنواع البهارات المختارة (إن وُجدت) تُسجَّل مع الصنف لتصل لصاحب المحل
+        const chosen = DK.cart && DK.cart.options ? DK.cart.options(p.id) : null;
+        if (chosen) line.options = Object.entries(chosen).map(([name, n]) => ({ name, n }));
+        return line;
+      });
   }
+
+  const optionsText = (item) => (item.options || []).map((o) => (o.n > 1 ? `${o.name} × ${o.n}` : o.name)).join('، ');
 
   /* free = أول طلب توصيل لهذا الحساب: أجرة التوصيل مجانية */
   function totals(items, fulfillment, settings, free = false) {
@@ -140,7 +148,7 @@
       c.location ? `الموقع: ${mapUrl(c.location)}` : '',
       `الوقت: ${when}`,
       '',
-      ...order.items.map((i) => `• ${i.name}${i.unit ? ` (${i.unit})` : ''} × ${i.qty} = ${U.formatMoney(i.price * i.qty)}`),
+      ...order.items.map((i) => `• ${i.name}${i.unit ? ` (${i.unit})` : ''} × ${i.qty} = ${U.formatMoney(i.price * i.qty)}${i.options && i.options.length ? `\n   الأنواع: ${optionsText(i)}` : ''}`),
       '',
       `المنتجات: ${U.formatMoney(order.subtotal)}`,
       order.deliveryFee ? `التوصيل: ${U.formatMoney(order.deliveryFee)}` : '',
@@ -158,7 +166,7 @@
   }
 
   DK.order = {
-    STATUS, MAX_QTY, lines, totals, normalizePhone, intlPhone, distanceMeters,
+    STATUS, MAX_QTY, optionsText, lines, totals, normalizePhone, intlPhone, distanceMeters,
     insideZone, scheduleTime, build, steps, mapUrl, message, whatsappUrl,
   };
 })(window.DK);

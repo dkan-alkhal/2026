@@ -120,7 +120,6 @@
         <div class="toolbar">
           <h1>المنتجات <span class="count">${state.products.length}</span></h1>
           <div class="actions">
-            <button type="button" class="btn btn--ghost" data-act="spices-setup">تجهيز قسم البهارات</button>
             <button type="button" class="btn btn--ghost" data-act="bulk">إضافة دفعة</button>
             <button type="button" class="btn btn--accent" data-act="edit-product">+ أضف منتجاً</button>
           </div>
@@ -579,22 +578,6 @@
         else if (state.categories.length === 1) DK.ui.toast('يجب أن يبقى قسم واحد على الأقل.');
         else if (window.confirm(`حذف قسم «${category.name}»؟`)) await run(() => store.deleteCategory(id), 'حُذف القسم');
       }
-      if (act === 'spices-setup') {
-        // ينشئ قسم «البهارات» وأصنافه مرة واحدة (معرّفات ثابتة فلا يتكرر الصنف). الصنف دون سعر لا يظهر للزبائن حتى تضع سعره.
-        const cat = state.categories.find((c) => c.id === 'spices');
-        const missing = DK.seed.spices.map((name, i) => ({ id: `spice-${i + 1}`, name })).filter((s) => !state.products.some((p) => p.id === s.id));
-        if (cat && !missing.length) { DK.ui.toast('قسم البهارات وأصنافه موجودة من قبل.'); return; }
-        if (!window.confirm(`إضافة قسم البهارات و${missing.length} صنفاً دون أسعار؟ بعدها ضع سعر كل صنف وسيظهر للزبائن.`)) return;
-        await run(async () => {
-          if (!cat) await store.saveCategory(DK.seed.categories.find((c) => c.id === 'spices'));
-          let n = state.products.length;
-          for (const s of missing) {
-            n += 1;
-            await store.saveProduct({ id: s.id, name: s.name, price: 0, unit: '', categoryId: 'spices', image: '', available: false, createdAt: Date.now() + n });
-          }
-          catFilter = 'spices';
-        }, 'تم تجهيز قسم البهارات. ضع أسعار الأصناف الآن.');
-      }
       if (act === 'demo') await run(async () => { for (const p of DK.seed.demoProducts) await store.saveProduct(p); }, 'أضيفت منتجات تجريبية');
       if (act === 'center') {
         await run(async () => {
@@ -620,7 +603,7 @@
         const price = U.parseDinars(form.price.value);
         if (!price) { DK.ui.toast('سعر غير صحيح.'); return; }
         document.activeElement.blur();
-        if (product) await run(() => store.saveProduct({ ...product, price, available: product.price === 0 ? true : product.available }), product.price === 0 ? 'تم وضع السعر وصار الصنف متوفراً' : 'تم تغيير السعر');
+        if (product) await run(() => store.saveProduct({ ...product, price }), 'تم تغيير السعر');
       }
     });
 

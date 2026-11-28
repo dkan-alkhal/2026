@@ -209,6 +209,21 @@
     }
   }
 
+  /* بعد تغيير اختيار البهارات: نحدّث الأنواع وزر المنتج وعدّاد السلة دون إغلاق القائمة */
+  function afterSpiceChange(id) {
+    const p = state.products.find((x) => x.id === id);
+    if (!p) return;
+    if (route.name === 'cart') {
+      if (!DK.cart.qty(id)) { draw(); return; }
+      const y = window.scrollY; draw(); window.scrollTo(0, y); return;
+    }
+    main.querySelectorAll('[data-control]').forEach((el) => { if (el.dataset.control === id) el.innerHTML = DK.views.qtyControl(p); });
+    main.querySelectorAll('[data-spice-chips]').forEach((el) => { el.innerHTML = DK.views.spiceChips(p); });
+    const n = Object.values(DK.cart.options(id) || {}).reduce((a, b) => a + b, 0);
+    main.querySelectorAll('[data-spice-count]').forEach((el) => { el.textContent = n ? `(${n} مختارة)` : ''; });
+    updateChrome();
+  }
+
   function closeMenu() {
     overlay.hidden = true;
     drawer.classList.remove('is-open');
@@ -246,6 +261,14 @@
         b.disabled = false;
         DK.ui.toast('تعذّر إرسال الطلب. تأكد من الإنترنت وحاول مرة أخرى.');
       }
+    },
+    /* البهارات: اضغط نوعاً ليُختار (وكل ضغطة تزيد عدده) */
+    spice: (b) => { DK.cart.option(b.dataset.id, b.dataset.name, 1); afterSpiceChange(b.dataset.id); },
+    'spice-dec': (b) => { DK.cart.option(b.dataset.id, b.dataset.name, -1); afterSpiceChange(b.dataset.id); },
+    'spice-clear': (b) => { DK.cart.set(b.dataset.id, 0); if (route.name === 'cart') draw(); else afterSpiceChange(b.dataset.id); },
+    'open-spices': (b) => {
+      const box = b.closest('.product, li') && b.closest('.product, li').querySelector('[data-spices]');
+      if (box) { box.open = true; box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     },
     fav: (b) => {
       const on = DK.favs.toggle(b.dataset.id);

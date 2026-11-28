@@ -13,6 +13,10 @@
       return `<span class="soldout">غير متوفر حالياً</span>
         <button type="button" class="btn btn--ghost btn--block btn--sm" data-action="request" data-id="${esc(p.id)}"${asked ? ' disabled' : ''}>${asked ? 'وصل طلبك ✓' : 'وفّره بأقرب وقت'}</button>`;
     }
+    if (isSpices(p)) {
+      return `<button type="button" class="btn btn--accent btn--block" data-action="open-spices">${q ? `اختيارك: ${q} في السلة` : 'اختر البهارات من القائمة'}</button>
+        ${q ? `<button type="button" class="btn btn--ghost btn--block btn--sm" data-action="spice-clear" data-id="${esc(p.id)}">إفراغ اختياري</button>` : ''}`;
+    }
     if (!q) return `<button type="button" class="btn btn--accent btn--block" data-action="add" data-id="${esc(p.id)}">أضف للسلة</button>`;
     return `
       <div class="stepper">
@@ -25,43 +29,49 @@
   function productGrid(list, categories, limit = PAGE) {
     return `
       <ul class="products">${list.slice(0, limit).map((p) => `
-        <li class="product${p.available ? '' : ' product--off'}">
+        <li class="product${p.available ? '' : ' product--off'}${isSpices(p) ? ' product--spices' : ''}">
           <div class="product__img">${DK.ui.productImage(p, categories)}<button type="button" class="fav" data-action="fav" data-id="${esc(p.id)}" aria-pressed="${DK.favs.has(p.id)}" aria-label="المفضلة: ${esc(p.name)}">${DK.icons.heart}</button></div>
           <div class="product__body">
             <h3>${esc(p.name)}</h3>
             <p class="product__unit">${esc(p.unit || '')}</p>
             <p class="price">${U.formatMoney(p.price)}</p>
             <div data-control="${esc(p.id)}">${qtyControl(p)}</div>
+            ${isSpices(p) && p.available ? spicesDropdown(p) : ''}
           </div>
         </li>`).join('')}</ul>
       ${list.length > limit ? '<button type="button" class="btn btn--ghost btn--more" data-action="more">اعرض المزيد</button>' : ''}`;
   }
 
-  /* قسم البهارات: بطاقة بسهم تنفتح على قائمة مرتبة بكل الأصناف، وكل صنف بزر إضافة للسلة */
+  /* منتج «البهارات» فقط: سهم تحته تنفتح منه قائمة مرتبة بكل أنواع البهارات */
   let spicesOpen = false;
-  function spicesList(category, products) {
-    const list = products.filter((p) => p.categoryId === category.id && p.price > 0)
-      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-    const rows = list.map((p) => `
-        <li class="spice${p.available ? '' : ' spice--off'}">
-          <span class="spice__name"><strong>${esc(p.name)}</strong>${p.unit ? `<small>${esc(p.unit)}</small>` : ''}</span>
-          <span class="price">${U.formatMoney(p.price)}</span>
-          <div class="spice__ctl" data-control="${esc(p.id)}">${qtyControl(p)}</div>
-        </li>`).join('');
+  /* «البهارات» أو «جميع انواع البهارات»: الاسم يحوي كلمة بهارات مع «جميع/انواع» أو يكون الاسم كلمة بهارات وحدها */
+  const isSpices = (p) => {
+    const n = U.normalizeArabic(p.name);
+    return /^(ال)?بهارات$/.test(n) || (n.includes('بهارات') && /جميع|انواع|كل/.test(n));
+  };
+  function spiceChips(p) {
+    const chosen = DK.cart.options(p.id) || {};
+    const names = [...DK.seed.spices].sort((x, y) => x.localeCompare(y, 'ar'));
+    return names.map((n) => {
+      const c = chosen[n] || 0;
+      return `<li class="spicechip${c ? ' is-on' : ''}">
+        <button type="button" class="spicechip__add" data-action="spice" data-id="${esc(p.id)}" data-name="${esc(n)}" aria-pressed="${c > 0}" aria-label="اختيار ${esc(n)}">${esc(n)}</button>
+        ${c ? `<span class="spicechip__ctl"><b>${c}</b><button type="button" data-action="spice-dec" data-id="${esc(p.id)}" data-name="${esc(n)}" aria-label="إنقاص ${esc(n)}">−</button></span>` : ''}
+      </li>`;
+    }).join('');
+  }
+  function spicesDropdown(p) {
+    const count = Object.values(DK.cart.options(p.id) || {}).reduce((a, b) => a + b, 0);
     return `
-      <details class="spices" data-spices${spicesOpen ? ' open' : ''}>
-        <summary class="cat spices__head">
-          <span class="cat__icon">${DK.icons[category.icon] || DK.icons.basket}</span>
-          <span class="spices__title"><strong>${esc(category.name)}</strong><span class="cat__hint">${list.length ? `${list.length} صنف · اضغط لعرض القائمة` : 'قريباً'}</span></span>
-          <span class="spices__arrow" aria-hidden="true"></span>
-        </summary>
-        <ul class="spices__list">${rows || '<li class="muted">لا توجد أصناف بعد.</li>'}</ul>
+      <details class="spicelist" data-spices${spicesOpen ? ' open' : ''}>
+        <summary><span>اختر الأنواع <small data-spice-count>${count ? `(${count} مختارة)` : ''}</small></span><span class="spicelist__arrow" aria-hidden="true"></span></summary>
+        <p class="muted spicelist__hint">اضغط على النوع لإضافته (كل نوع بسعر ${U.formatMoney(p.price)}). اضغط مرة ثانية لزيادة العدد، و− للإنقاص.</p>
+        <ul data-spice-chips>${spiceChips(p)}</ul>
       </details>`;
   }
 
-  function categoryCards(categories, products = []) {
-    return `<ul class="cats">${categories.map((c) => c.id === 'spices' ? `
-      <li class="cats__wide">${spicesList(c, products)}</li>` : `
+  function categoryCards(categories) {
+    return `<ul class="cats">${categories.map((c) => `
       <li>
         <a class="cat" href="#/category/${encodeURIComponent(c.id)}">
           <span class="cat__icon">${DK.icons[c.icon] || DK.icons.basket}</span>
@@ -97,6 +107,7 @@
   DK.views = {
     qtyControl, productGrid, categoryCards, emptyState, searchBox,
     setSpicesOpen: (v) => { spicesOpen = !!v; },
+    isSpices, spiceChips,
 
     home(state, limit = 40) {
       const s = state.settings;
@@ -114,7 +125,7 @@
 
         <section class="section wrap" aria-labelledby="cats-title">
           <div class="sechead"><h2 id="cats-title">الأقسام</h2></div>
-          ${categoryCards(state.categories, state.products)}
+          ${categoryCards(state.categories)}
         </section>
 
         <section class="section wrap" aria-labelledby="new-title">
@@ -128,7 +139,7 @@
         <section class="section wrap page">
           <h1 tabindex="-1">الأقسام</h1>
           ${searchBox()}
-          ${categoryCards(state.categories, state.products)}
+          ${categoryCards(state.categories)}
         </section>`;
     },
 
@@ -192,8 +203,9 @@
             return `
             <li>
               <div class="cartlist__img">${DK.ui.productImage(p, state.categories)}</div>
-              <div class="cartlist__text"><strong>${esc(i.name)}</strong><span>${esc(i.unit)}</span><span class="price">${U.formatMoney(i.price * i.qty)}</span></div>
+              <div class="cartlist__text"><strong>${esc(i.name)}</strong><span>${esc(i.unit)}</span>${i.options ? `<span>${esc(DK.order.optionsText(i))}</span>` : ''}<span class="price">${U.formatMoney(i.price * i.qty)}</span></div>
               <div data-control="${esc(i.id)}">${qtyControl(p)}</div>
+              ${isSpices(p) ? spicesDropdown(p) : ''}
             </li>`;
           }).join('')}</ul>
           <div class="summary">

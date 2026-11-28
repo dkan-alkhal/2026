@@ -320,7 +320,7 @@
           ${DK.receipt.box(order)}
           <a class="btn btn--accent btn--block btn--lg" href="${esc(url)}" target="_blank" rel="noopener">أرسل التفاصيل عبر واتساب</a>
           <div class="summary">
-            <ul class="receipt">${order.items.map((i) => `<li><span>${esc(i.name)} × ${i.qty}</span><span>${U.formatMoney(i.price * i.qty)}</span></li>`).join('')}
+            <ul class="receipt">${order.items.map((i) => `<li><span>${esc(i.name)} × ${i.qty}${i.options && i.options.length ? `<small class="muted"> (${esc(DK.order.optionsText(i))})</small>` : ''}</span><span>${U.formatMoney(i.price * i.qty)}</span></li>`).join('')}
               ${order.deliveryFee ? `<li><span>التوصيل</span><span>${U.formatMoney(order.deliveryFee)}</span></li>` : (order.freeDelivery ? '<li><span>التوصيل</span><span>مجاني (أول طلب)</span></li>' : '')}</ul>
             <p class="summary__total"><span>المجموع</span><strong>${U.formatMoney(order.total)}</strong></p>
           </div>

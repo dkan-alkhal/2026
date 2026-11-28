@@ -19,7 +19,7 @@
       const entry = {
         id: order.id, number: order.number, createdAt: order.createdAt, status: order.status || 'new',
         paid: !!order.paid, fulfillment: order.fulfillment, payment: order.payment, total: order.total,
-        items: order.items.map((i) => ({ id: i.id, name: i.name, unit: i.unit || '', price: i.price, qty: i.qty })),
+        items: order.items.map((i) => ({ id: i.id, name: i.name, unit: i.unit || '', price: i.price, qty: i.qty, ...(i.options ? { options: i.options } : {}) })),
       };
       list = [entry, ...list.filter((o) => o.id !== entry.id)].slice(0, MAX);
       persist();
@@ -54,7 +54,8 @@
       o.items.forEach((i) => {
         const p = byId.get(i.id);
         if (!p || !p.available) { skipped += 1; return; }
-        DK.cart.set(i.id, DK.cart.qty(i.id) + i.qty);
+        if (i.options && i.options.length) DK.cart.addOptions(i.id, i.options);
+        else DK.cart.set(i.id, DK.cart.qty(i.id) + i.qty);
         added += 1;
       });
       return { added, skipped };
