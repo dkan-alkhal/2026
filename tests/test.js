@@ -166,6 +166,24 @@ const at = (time) => DK.hours.status(date(time)).isOpen;
   assert.ok(bubbles.includes('msg--mine') && bubbles.includes('msg--theirs'));
   assert.ok(bubbles.includes('&lt;b&gt;hi&lt;/b&gt;') && !bubbles.includes('<b>hi</b>'));
   assert.strictEqual((bubbles.match(/chat__day/g) || []).length, 1);
+  // الرسائل الصوتية وعلامات القراءة
+  const now = Date.now();
+  const mixed = C.bubbles([
+    { id: 'a1', from: 'user', text: 'سلام', createdAt: now - 5000 },
+    { id: 'a2', from: 'user', voice: true, dur: 75, wave: '0123456789', createdAt: now - 4000 },
+    { id: 'a3', from: 'admin', voice: true, dur: 12, wave: 'bad<>', createdAt: now - 3000 },
+    { id: 'a4', from: 'user', text: 'شكراً', createdAt: now - 1000 },
+  ], 'user', { otherUnread: true });
+  assert.strictEqual((mixed.match(/msg--voice/g) || []).length, 2);
+  assert.ok(mixed.includes('data-mid="a2"') && mixed.includes('data-dur="65"')); // الحد الأقصى للمدة
+  assert.ok(!mixed.includes('bad<>')); // شكل موجة غير صالح لا يدخل الصفحة
+  assert.strictEqual((mixed.match(/class="voice__wave"[^>]*>(<i [^>]*><\/i>)+/g) || []).length, 2);
+  assert.strictEqual((mixed.match(/tick is-read/g) || []).length, 2); // رسالتا الزبون قبل رد الإدارة مقروءتان
+  assert.strictEqual((mixed.match(/class="tick"/g) || []).length, 1);  // الأخيرة لم تُقرأ بعد
+  assert.strictEqual((mixed.match(/msg--tail/g) || []).length, 3);     // بداية كل مجموعة رسائل
+  assert.ok(!C.bubbles([{ id: 'x', from: 'user', text: 'a', createdAt: now }], 'user', { otherUnread: false }).includes('class="tick"'));
+  assert.strictEqual(C.fmtDur(65), '1:05');
+  assert.ok(C.composer({ id: 'f' }).includes('data-mic') && C.composer().includes('data-rec-cancel'));
   assert.strictEqual(store.chat, undefined); // الوضع التجريبي: بلا شات
   console.log('نجحت جميع الاختبارات');
 })().catch((e) => { console.error(e); process.exit(1); });

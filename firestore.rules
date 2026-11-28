@@ -168,14 +168,34 @@ service cloud.firestore {
           || (chatChanged().hasOnly(['adminUnread']) && request.resource.data.adminUnread == false))));
       allow delete: if isAdmin();
 
+      // رسالة نصية: from + text + createdAt. رسالة صوتية: from + voice + dur + wave + createdAt (والصوت نفسه في audio/{mid})
       match /messages/{mid} {
         allow get, list: if request.auth != null && (request.auth.uid == uid || isAdmin());
         allow create: if request.auth != null
-          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt'])
-          && validText(request.resource.data.text, 1, 1000)
           && request.resource.data.createdAt == request.time
           && ((request.auth.uid == uid && request.resource.data.from == 'user')
-              || (isAdmin() && request.resource.data.from == 'admin'));
+              || (isAdmin() && request.resource.data.from == 'admin'))
+          && ((request.resource.data.keys().hasOnly(['from', 'text', 'createdAt'])
+               && validText(request.resource.data.text, 1, 1000))
+              || (request.resource.data.keys().hasOnly(['from', 'voice', 'dur', 'wave', 'createdAt'])
+                  && request.resource.data.keys().hasAll(['from', 'voice', 'dur', 'wave', 'createdAt'])
+                  && request.resource.data.voice == true
+                  && request.resource.data.dur is int && request.resource.data.dur >= 1 && request.resource.data.dur <= 65
+                  && validText(request.resource.data.wave, 1, 60)));
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+
+      // ملفات الصوت (base64). تُجلب بالمعرّف فقط ولا يمكن عرض قائمتها.
+      match /audio/{mid} {
+        allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+        allow list: if false;
+        allow create: if request.auth != null && (request.auth.uid == uid || isAdmin())
+          && request.resource.data.keys().hasOnly(['data', 'createdAt'])
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.data is string
+          && request.resource.data.data.matches('^data:audio/.*')
+          && request.resource.data.data.size() > 100 && request.resource.data.data.size() <= 700000;
         allow update: if false;
         allow delete: if isAdmin();
       }

@@ -401,25 +401,83 @@ body.lock { overflow: hidden; }
 .footer__chat { margin: 1rem 0 0; }
 .footer .btn--accent { color: var(--ink); }
 
-body.is-chat { --tabbar-h: 0px; }
+body.is-chat { --tabbar-h: 0px; display: flex; flex-direction: column; height: 100dvh; padding-bottom: 0; overflow: hidden; }
+body.is-chat #main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 body.is-chat .tabbar, body.is-chat .cartbar, body.is-chat .footer, body.is-chat .promo, body.is-chat .installsheet { display: none !important; }
-.chat { display: flex; flex-direction: column; min-height: calc(100dvh - 68px); padding-top: .9rem; }
-.chat__head { display: flex; align-items: center; gap: .8rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
-.chat__head h1 { margin: 0; font-size: 1.25rem; line-height: 1.4; }
-.chat__head p { margin: 0; font-size: .92rem; line-height: 1.5; }
-.chat__avatar { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--neon); color: var(--ink); }
-.chat__avatar svg { width: 26px; height: 26px; }
-.chat__msgs { flex: 1; display: flex; flex-direction: column; gap: .4rem; padding: .9rem 0 1rem; }
+
+/* ===== الشات (على نمط واتساب) ===== */
+:root { --chat-bg: #efe7dc; --bubble-mine: #ffdcc2; --bubble-theirs: #ffffff; --tick-read: #2a9df4; }
+.chat { display: flex; flex-direction: column; flex: 1; min-height: 0; width: min(620px, 100%); margin-inline: auto; background: var(--chat-bg); border-inline: 1px solid var(--line); }
+.chat__head { display: flex; align-items: center; gap: .6rem; flex: none; padding: .5rem .7rem; background: var(--neon); color: var(--ink); }
+.chat__head h1 { margin: 0; font-size: 1.05rem; line-height: 1.3; }
+.chat__head p { margin: 0; font-size: .8rem; line-height: 1.4; opacity: .92; }
+.chat__back { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: inherit; border-radius: 50%; }
+.chat__back svg { width: 24px; height: 24px; }
+.chat__avatar { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; background: #fff; color: var(--neon); }
+.chat__avatar svg { width: 24px; height: 24px; }
+.chat__msgs { flex: 1; display: flex; flex-direction: column; gap: .18rem; min-height: 0; padding: .8rem .7rem 1rem; overflow-y: auto; overscroll-behavior: contain;
+  background-image: radial-gradient(rgb(120 90 60 / .10) 1.2px, transparent 1.4px), radial-gradient(rgb(120 90 60 / .07) 1.2px, transparent 1.4px); background-size: 26px 26px; background-position: 0 0, 13px 13px; }
 .chat__empty { margin: auto; padding: 1rem; text-align: center; color: var(--muted); }
-.chat__day { align-self: center; margin: .5rem 0 .2rem; padding: .05rem .8rem; font-size: .8rem; color: var(--muted); background: var(--surface-2); border-radius: 99px; }
-.msg { max-width: 84%; padding: .5rem .85rem .3rem; border-radius: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.chat__hello { margin: auto; max-width: 21rem; padding: 1rem 1.1rem; text-align: center; background: rgb(255 255 255 / .9); border-radius: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.chat__hello p { margin: .2rem 0 .8rem; color: var(--muted); }
+.chat__chips { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; }
+.chat__chip { padding: .3rem .8rem; font-size: .92rem; background: #fff; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; }
+.chat__chip:active { background: var(--surface-2); }
+.chat__day { align-self: center; margin: .6rem 0 .3rem; padding: .05rem .8rem; font-size: .78rem; color: var(--muted); background: rgb(255 255 255 / .92); border-radius: 8px; box-shadow: 0 1px 1px rgb(0 0 0 / .08); }
+
+.msg { position: relative; max-width: 82%; min-width: 4.6rem; padding: .35rem .6rem .3rem; border-radius: 10px; line-height: 1.55; overflow-wrap: anywhere; box-shadow: 0 1px 1px rgb(0 0 0 / .12); }
 .msg p { margin: 0; white-space: pre-wrap; }
-.msg time { display: block; margin-top: .1rem; font-size: .72rem; opacity: .75; }
-.msg--mine { align-self: flex-start; background: var(--neon); color: var(--ink); border-end-start-radius: 4px; }
-.msg--theirs { align-self: flex-end; background: var(--surface); border: 1px solid var(--line); border-end-end-radius: 4px; }
-.chat__form { position: sticky; bottom: 0; z-index: 5; padding: .6rem 0 calc(.6rem + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.msg__pad { display: inline-block; width: 4.4rem; height: 1px; }
+.msg__meta { position: absolute; inset-inline-end: .5rem; bottom: .2rem; display: inline-flex; align-items: center; gap: .2rem; font-size: .7rem; line-height: 1; color: rgb(0 0 0 / .5); }
+.msg__meta time { display: inline; margin: 0; font-size: inherit; opacity: 1; }
+.tick { display: inline-grid; color: rgb(0 0 0 / .4); }
+.tick svg { width: 17px; height: 17px; }
+.tick.is-read { color: var(--tick-read); }
+.msg--mine { align-self: flex-start; background: var(--bubble-mine); color: var(--text); }
+.msg--theirs { align-self: flex-end; background: var(--bubble-theirs); }
+.msg--tail { margin-top: .5rem; }
+.msg--tail::before { content: ''; position: absolute; top: 0; width: 9px; height: 13px; background: inherit; }
+.msg--mine.msg--tail { border-top-right-radius: 0; }
+.msg--mine.msg--tail::before { right: -8px; clip-path: polygon(0 0, 0 100%, 100% 0); }
+.msg--theirs.msg--tail { border-top-left-radius: 0; }
+.msg--theirs.msg--tail::before { left: -8px; clip-path: polygon(100% 0, 100% 100%, 0 0); }
+
+/* الرسائل الصوتية */
+.msg--voice { display: flex; align-items: center; gap: .55rem; width: min(80%, 17.5rem); padding: .45rem .6rem .35rem; }
+.voice__play { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; color: var(--ink); background: var(--neon); border: 0; border-radius: 50%; cursor: pointer; }
+.voice__play svg { width: 20px; height: 20px; }
+.msg--voice.is-loading .voice__play { opacity: .55; }
+.voice__main { flex: 1; min-width: 0; display: grid; gap: .15rem; }
+.voice__wave { display: flex; align-items: center; gap: 2px; height: 30px; }
+.voice__wave i { flex: 1; min-width: 2px; max-width: 4px; height: var(--h); background: rgb(0 0 0 / .22); border-radius: 2px; }
+.voice__wave i.is-on { background: var(--neon); }
+.voice__foot { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .72rem; color: rgb(0 0 0 / .55); }
+.msg--voice .msg__meta { position: static; }
+.voice__speed { flex: none; padding: .15rem .5rem; font-size: .78rem; font-weight: 800; background: rgb(0 0 0 / .1); border: 0; border-radius: 99px; cursor: pointer; }
+
+/* شريط الكتابة والتسجيل */
+.chat__foot { flex: none; padding: .5rem .6rem calc(.5rem + env(safe-area-inset-bottom)); background: #f3ece2; border-top: 1px solid var(--line); }
 .chat__name { margin-bottom: .5rem; }
-.chat__name label { display: block; margin-bottom: .2rem; font-size: .9rem; font-weight: 700; }
-.chat__row { display: flex; align-items: flex-end; gap: .5rem; }
-.chat__row textarea { flex: 1; min-height: 48px; max-height: 140px; resize: none; line-height: 1.5; }
-.chat__send { flex: none; }
+.chat__name input { min-height: 42px; border-radius: 24px; border-width: 1px; background: #fff; }
+.composer .error { margin: 0 0 .4rem; font-size: .9rem; }
+.composer__bar { display: flex; align-items: flex-end; gap: .45rem; }
+.composer__field { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 46px; background: #fff; border-radius: 24px; box-shadow: 0 1px 1px rgb(0 0 0 / .1); }
+.composer textarea { flex: 1; min-height: 0; max-height: 130px; padding: .65rem 1rem; line-height: 1.5; resize: none; background: transparent; border: 0; border-radius: 24px; }
+.composer textarea:focus { border: 0; outline: none; }
+.composer__btn { display: grid; place-items: center; flex: none; width: 46px; height: 46px; padding: 0; color: var(--ink); background: var(--neon); border: 0; border-radius: 50%; cursor: pointer; box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+.composer__btn svg { width: 22px; height: 22px; }
+.composer__btn[data-send] svg { transform: scaleX(-1); }
+.composer [data-send] { display: none; }
+.composer.has-text [data-send], .composer.is-rec [data-send], .composer.no-voice [data-send] { display: grid; }
+.composer.has-text [data-mic], .composer.is-rec [data-mic], .composer.no-voice [data-mic] { display: none; }
+.composer__rec { display: none; flex: 1; align-items: center; gap: .6rem; padding: 0 .4rem; min-width: 0; }
+.composer.is-rec .composer__rec { display: flex; }
+.composer.is-rec textarea { display: none; }
+.composer__trash { display: grid; place-items: center; flex: none; width: 38px; height: 38px; padding: 0; color: var(--danger); background: transparent; border: 0; border-radius: 50%; cursor: pointer; }
+.composer__trash svg { width: 22px; height: 22px; }
+.composer__dot { flex: none; width: 10px; height: 10px; background: var(--danger); border-radius: 50%; animation: rec-pulse 1s ease-in-out infinite; }
+.composer__timer { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; }
+.composer__live { flex: 1; display: flex; align-items: center; gap: 2px; height: 28px; min-width: 0; }
+.composer__live i { flex: 1; max-width: 4px; height: 12%; background: var(--neon); border-radius: 2px; transition: height .1s; }
+@keyframes rec-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .composer__dot { animation: none; } }

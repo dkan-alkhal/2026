@@ -3,6 +3,7 @@
  * يتطلب حساب الزبون (نفس حساب الطلب) لأن الرسائل تُربط بحسابه: chats/{uid} و chats/{uid}/messages.
  * الاسم يُسأل مرة واحدة مع أول رسالة، ويرى المدير الاسم مع الهاتف أو البريد.
  * الاشتراك بالرسائل يعمل فقط وأنت داخل صفحة الشات؛ أما مستند المحادثة (علامة «رد جديد») فيُتابَع دائماً بقراءة واحدة.
+ * الشكل على نمط واتساب: رأس، فقاعات، علامات قراءة، ورسائل صوتية (الأدوات المشتركة في js/ui/chat-ui.js).
  */
 (function (DK) {
   'use strict';
@@ -11,6 +12,7 @@
   const esc = U.escapeHtml;
   const PROFILE = 'dk.customer.v1';
   const TITLE = 'شات مع الإدارة';
+  const QUICK = ['وين وصل طلبي؟', 'بدي أعدّل على طلبي', 'هل متوفر عندكم…؟', 'أبغى أسأل عن سعر'];
   const cur = {
     uid: '', chat: null, chatLoaded: false, msgs: [], msgsLoaded: false, msgsError: false,
     offChat: null, offMsgs: null, route: '', painted: '', first: true, reading: false,
@@ -28,6 +30,7 @@
   function teardown() {
     if (cur.offChat) cur.offChat();
     if (cur.offMsgs) cur.offMsgs();
+    DK.chatUi.stopAudio();
     Object.assign(cur, { uid: '', chat: null, chatLoaded: false, msgs: [], msgsLoaded: false, msgsError: false, offChat: null, offMsgs: null, first: true });
   }
 
@@ -42,14 +45,23 @@
   function paintMessages(forceEnd) {
     const box = document.getElementById('chat-msgs');
     if (!box) return;
-    const nearEnd = forceEnd || window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 140;
+    const nearEnd = forceEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 140;
     if (cur.msgsError) box.innerHTML = '<p class="chat__empty">تعذّر تحميل الرسائل. تأكد من الإنترنت وحدّث الصفحة.</p>';
     else if (!cur.msgsLoaded) box.innerHTML = '<p class="chat__empty">جارٍ التحميل…</p>';
-    else if (!cur.msgs.length) box.innerHTML = '<p class="chat__empty">اكتب سؤالك أو ملاحظتك وسنرد عليك هنا.</p>';
-    else box.innerHTML = DK.chatUi.bubbles(cur.msgs, 'user');
+    else if (!cur.msgs.length) {
+      box.innerHTML = `<div class="chat__hello"><strong>أهلاً فيك 👋</strong><p>اكتب سؤالك أو سجّل رسالة صوتية وسنرد عليك هنا.</p>
+        <div class="chat__chips">${QUICK.map((q) => `<button type="button" class="chat__chip" data-quick="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
+    } else box.innerHTML = DK.chatUi.bubbles(cur.msgs, 'user', { otherUnread: !!(cur.chat && cur.chat.adminUnread) });
+    DK.chatUi.restore();
     const nameBox = document.querySelector('[data-chat-name]');
     if (nameBox) nameBox.hidden = !(cur.chatLoaded && !cur.chat);
     if (nearEnd) DK.chat.scrollEnd();
+  }
+
+  function statusLine() {
+    if (!DK.hours) return 'نرد عليك بأقرب وقت';
+    const st = DK.hours.status();
+    return st.isOpen ? 'مفتوح الآن · نرد عليك بأقرب وقت' : `مغلق الآن · ${st.detail}`;
   }
 
   DK.chat = {
@@ -60,7 +72,10 @@
     unread: () => !!(cur.chat && cur.chat.userUnread),
 
     scrollEnd() {
-      requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      requestAnimationFrame(() => {
+        const box = document.getElementById('chat-msgs');
+        if (box) box.scrollTop = box.scrollHeight;
+      });
     },
 
     /* يُستدعى عند تغيّر الصفحة أو حالة الدخول: يضبط الاشتراكات */
@@ -93,6 +108,7 @@
           if (cur.route === 'chat') DK.chat.update();
         }, () => { cur.msgsError = true; if (cur.route === 'chat') DK.chat.update(); });
       } else if (routeName !== 'chat' && cur.offMsgs) {
+        DK.chatUi.stopAudio();
         cur.offMsgs();
         Object.assign(cur, { offMsgs: null, msgs: [], msgsLoaded: false });
       }
@@ -115,26 +131,26 @@
         });
       }
       return `
-        <section class="chat wrap narrow">
+        <section class="chat">
           <header class="chat__head">
+            <a class="chat__back" href="#/" aria-label="رجوع للمتجر">${DK.chatUi.icons.back}</a>
             <span class="chat__avatar" aria-hidden="true">${DK.icons.shop}</span>
-            <div>
+            <div class="chat__who">
               <h1 tabindex="-1">${TITLE}</h1>
-              <p class="muted">رسالتك تصل مباشرة لصاحب الدكان، والرد يظهر هنا.</p>
+              <p data-chat-status>${esc(statusLine())}</p>
             </div>
           </header>
           <div class="chat__msgs" id="chat-msgs" role="log" aria-live="polite" aria-label="الرسائل"></div>
-          <form class="chat__form" id="chat-form" novalidate>
-            <div class="chat__name" data-chat-name hidden>
-              <label for="chat-name">اسمك (ليعرفك صاحب الدكان)</label>
-              <input id="chat-name" name="name" maxlength="60" autocomplete="name" placeholder="مثال: أبو أحمد">
-            </div>
-            <p class="error" data-error="chat" role="alert"></p>
-            <div class="chat__row">
-              <textarea id="chat-text" name="text" rows="1" maxlength="${DK.chatUi.MAX}" placeholder="اكتب رسالتك…" aria-label="رسالتك"></textarea>
-              <button type="submit" class="btn btn--accent chat__send">إرسال</button>
-            </div>
-          </form>
+          <div class="chat__foot">
+            ${DK.chatUi.composer({
+              id: 'chat-form',
+              placeholder: 'اكتب رسالتك…',
+              label: 'رسالتك',
+              before: `<div class="chat__name" data-chat-name hidden>
+                <input id="chat-name" name="name" maxlength="60" autocomplete="name" aria-label="اسمك (ليعرفك صاحب الدكان)" placeholder="اسمك ليعرفك صاحب الدكان (مثال: أبو أحمد)">
+              </div>`,
+            })}
+          </div>
         </section>`;
     },
 
@@ -142,19 +158,22 @@
     mount() {
       const form = document.getElementById('chat-form');
       if (!form) return;
-      const text = form.elements.text;
       const name = form.elements.name;
       name.value = String(U.local.get(PROFILE, {}).name || '').slice(0, 60);
-      const fit = () => { text.style.height = 'auto'; text.style.height = `${Math.min(text.scrollHeight, 140)}px`; };
-      text.addEventListener('input', () => { fit(); form.querySelector('[data-error]').textContent = ''; });
-      // على الكمبيوتر: Enter يرسل وShift+Enter سطر جديد. على الهاتف Enter سطر جديد.
-      text.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) {
-          e.preventDefault();
-          form.requestSubmit();
-        }
+      DK.chatUi.source = (mid) => DK.store.chat.getAudio(cur.uid, mid);
+      DK.chatUi.bindComposer(form, {
+        sendText: (text) => DK.chat.send(form, { text }),
+        sendVoice: (voice) => DK.chat.send(form, { voice }),
       });
-      form.addEventListener('submit', (e) => { e.preventDefault(); DK.chat.submit(form, fit); });
+      // الاقتراحات السريعة تملأ خانة الكتابة فقط، والزبون يضغط إرسال
+      document.getElementById('chat-msgs').addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-quick]');
+        if (!chip) return;
+        const text = form.elements.text;
+        text.value = chip.dataset.quick;
+        text.dispatchEvent(new Event('input'));
+        text.focus();
+      });
       paintMessages(true);
     },
 
@@ -170,24 +189,12 @@
       if (cur.painted === 'chat') paintMessages(false);
     },
 
-    submit(form, fit) {
-      const error = form.querySelector('[data-error]');
-      const text = DK.chatUi.clean(form.elements.text.value);
-      if (!text) return;
-      if (navigator.onLine === false) { error.textContent = 'لا يوجد اتصال بالإنترنت.'; return; }
+    /* يرسل نصاً أو صوتاً؛ يعيد Promise يُرفض عند الفشل ليعيد الشريط النص لصاحبه */
+    send(form, { text, voice }) {
       const name = form.elements.name.value.trim().slice(0, 60);
-      error.textContent = '';
-      form.elements.text.value = '';
-      if (fit) fit();
-      form.elements.text.focus();
-      // الرسالة تظهر فوراً من ذاكرة الجهاز، وإن فشل الإرسال نعيد النص لصاحبه
-      Promise.resolve(DK.store.chat.sendAsUser(cur.uid, {
-        text, name, identifier: DK.account.label(), exists: cur.chatLoaded ? !!cur.chat : undefined,
-      })).catch((err) => {
-        console.error(err);
-        error.textContent = 'تعذّر إرسال الرسالة. تأكد من الإنترنت وحاول مرة أخرى.';
-        if (!form.elements.text.value) { form.elements.text.value = text; if (fit) fit(); }
-      });
+      return Promise.resolve(DK.store.chat.sendAsUser(cur.uid, {
+        text, voice, name, identifier: DK.account.label(), exists: cur.chatLoaded ? !!cur.chat : undefined,
+      })).then(() => DK.chat.scrollEnd());
     },
   };
 

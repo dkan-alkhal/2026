@@ -145,7 +145,8 @@
       },
 
       /*
-       * الشات: chats/{uid} (ملخص المحادثة وعلامات «غير مقروء») و chats/{uid}/messages (الرسائل).
+       * الشات: chats/{uid} (ملخص المحادثة وعلامات «غير مقروء») و chats/{uid}/messages (الرسائل)
+       * و chats/{uid}/audio/{messageId} (ملف الصوت للرسائل الصوتية، يُجلب عند التشغيل فقط).
        * الزبون يكتب رسائله من حسابه، والمدير يرد ويقرأ الكل. يتوفر فقط عند طلب options.auth.
        */
       chat: options.auth ? (() => {
@@ -156,6 +157,8 @@
           const x = d.data({ serverTimestamps: 'estimate' });
           return { ...x, id: d.id, lastAt: toMs(x.lastAt), createdAt: toMs(x.createdAt) };
         };
+        const sentAudio = new Map(); // أصوات أرسلتها من هذا الجهاز: تُشغَّل فوراً دون جلبها من الخادم
+        const voiceLabel = (dur) => `🎤 رسالة صوتية (${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')})`;
         const fail = (onError) => (err) => { console.error(err); if (onError) onError(err); };
         return {
           watchMine: (uid, cb, onError) => chatDoc(uid).onSnapshot((d) => cb(d.exists ? summary(d) : null), fail(onError)),
@@ -163,42 +166,66 @@
             .orderBy('createdAt', 'desc').limit(200)
             .onSnapshot((s) => cb(s.docs.map((d) => {
               const x = d.data({ serverTimestamps: 'estimate' });
-              return { id: d.id, from: x.from, text: x.text, createdAt: toMs(x.createdAt) };
+              return { id: d.id, from: x.from, text: x.text, voice: !!x.voice, dur: x.dur, wave: x.wave, createdAt: toMs(x.createdAt) };
             }).reverse()), fail(onError)),
           watchChats: (cb, onError) => watch(col('chats').orderBy('lastAt', 'desc').limit(100), (s) => s.docs.map(summary), cb, onError),
 
-          /* known: هل مستند المحادثة موجود؟ (undefined = نسأل الخادم) */
-          async sendAsUser(uid, { text, name, identifier, exists }) {
+          /* ملف الصوت لرسالة صوتية (data URI) أو '' إن لم يوجد */
+          async getAudio(uid, mid) {
+            if (sentAudio.has(mid)) return sentAudio.get(mid);
+            const d = await chatDoc(uid).collection('audio').doc(mid).get();
+            return d.exists ? String(d.data().data || '') : '';
+          },
+
+          /*
+           * message: { text } أو { voice: { data, dur, wave } }.
+           * known: هل مستند المحادثة موجود؟ (undefined = نسأل الخادم)
+           */
+          async sendAsUser(uid, { text, voice, name, identifier, exists }) {
             const ref = chatDoc(uid);
             const known = exists === undefined ? (await ref.get()).exists : exists;
             const at = stamp();
             const batch = db.batch();
-            batch.set(ref.collection('messages').doc(), { from: 'user', text, createdAt: at });
-            if (known) batch.update(ref, { lastMessage: preview(text), lastAt: at, lastFrom: 'user', adminUnread: true });
+            const msg = ref.collection('messages').doc();
+            const last = voice ? voiceLabel(voice.dur) : preview(text);
+            if (voice) {
+              sentAudio.set(msg.id, voice.data);
+              batch.set(ref.collection('audio').doc(msg.id), { data: voice.data, createdAt: at });
+              batch.set(msg, { from: 'user', voice: true, dur: voice.dur, wave: voice.wave, createdAt: at });
+            } else batch.set(msg, { from: 'user', text, createdAt: at });
+            if (known) batch.update(ref, { lastMessage: last, lastAt: at, lastFrom: 'user', adminUnread: true });
             else {
               batch.set(ref, {
                 name: String(name || '').slice(0, 60), identifier: String(identifier || '').slice(0, 120),
-                lastMessage: preview(text), lastAt: at, lastFrom: 'user', adminUnread: true, userUnread: false, createdAt: at,
+                lastMessage: last, lastAt: at, lastFrom: 'user', adminUnread: true, userUnread: false, createdAt: at,
               });
             }
             await batch.commit();
           },
-          async sendAsAdmin(uid, text) {
+          async sendAsAdmin(uid, message) {
+            const { text, voice } = typeof message === 'string' ? { text: message } : message;
             const ref = chatDoc(uid);
             const at = stamp();
             const batch = db.batch();
-            batch.set(ref.collection('messages').doc(), { from: 'admin', text, createdAt: at });
-            batch.update(ref, { lastMessage: preview(text), lastAt: at, lastFrom: 'admin', userUnread: true, adminUnread: false });
+            const msg = ref.collection('messages').doc();
+            if (voice) {
+              sentAudio.set(msg.id, voice.data);
+              batch.set(ref.collection('audio').doc(msg.id), { data: voice.data, createdAt: at });
+              batch.set(msg, { from: 'admin', voice: true, dur: voice.dur, wave: voice.wave, createdAt: at });
+            } else batch.set(msg, { from: 'admin', text, createdAt: at });
+            batch.update(ref, { lastMessage: voice ? voiceLabel(voice.dur) : preview(text), lastAt: at, lastFrom: 'admin', userUnread: true, adminUnread: false });
             await batch.commit();
           },
           markRead: (uid, who) => chatDoc(uid).update(who === 'admin' ? { adminUnread: false } : { userUnread: false }),
           async deleteChat(uid) {
-            for (;;) {
-              const snap = await chatDoc(uid).collection('messages').limit(400).get();
-              if (snap.empty) break;
-              const batch = db.batch();
-              snap.docs.forEach((d) => batch.delete(d.ref));
-              await batch.commit();
+            for (const sub of ['messages', 'audio']) {
+              for (;;) {
+                const snap = await chatDoc(uid).collection(sub).limit(100).get();
+                if (snap.empty) break;
+                const batch = db.batch();
+                snap.docs.forEach((d) => batch.delete(d.ref));
+                await batch.commit();
+              }
             }
             await chatDoc(uid).delete();
           },

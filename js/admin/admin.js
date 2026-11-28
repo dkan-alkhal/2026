@@ -104,8 +104,10 @@
       if (!box) return;
       const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 120 || !box.dataset.ready;
       box.dataset.ready = '1';
+      const c = state.chats.find((x) => x.id === openChat);
       box.innerHTML = !threadLoaded ? '<p class="chat__empty">جارٍ التحميل…</p>'
-        : threadMsgs.length ? `<div class="chat__msgs">${DK.chatUi.bubbles(threadMsgs, 'admin')}</div>` : '<p class="chat__empty">لا توجد رسائل.</p>';
+        : threadMsgs.length ? `<div class="chat__msgs">${DK.chatUi.bubbles(threadMsgs, 'admin', { otherUnread: !!(c && c.userUnread) })}</div>` : '<p class="chat__empty">لا توجد رسائل.</p>';
+      DK.chatUi.restore();
       if (nearEnd) box.scrollTop = box.scrollHeight;
     }
 
@@ -118,6 +120,7 @@
     }
 
     function closeThread() {
+      DK.chatUi.stopAudio();
       if (offThread) offThread();
       offThread = null;
       openChat = '';
@@ -165,10 +168,17 @@
         ${c.name ? `<p class="muted" dir="auto">${esc(c.identifier)}</p>` : ''}
         ${phone ? `<div class="order__contact"><a class="btn btn--ghost" href="tel:${phone}">اتصال</a><a class="btn btn--ghost" href="https://wa.me/${DK.order.intlPhone(phone)}" target="_blank" rel="noopener">واتساب</a></div>` : ''}
         <div class="thread" id="thread" role="log" aria-live="polite"></div>
-        <form class="reply" data-form="chat-reply" data-id="${esc(c.id)}" novalidate>
-          <textarea name="text" rows="1" maxlength="${DK.chatUi.MAX}" placeholder="اكتب ردك…" aria-label="ردك" data-chat-text></textarea>
-          <button type="submit" class="btn btn--accent">إرسال</button>
-        </form>`;
+        <div class="chat__foot chat__foot--admin" data-thread-foot>${DK.chatUi.composer({ id: 'reply-form', placeholder: 'اكتب ردك…', label: 'ردك' })}</div>`;
+    }
+
+    /* شريط الرد (نص أو صوت) يُربط بعد كل رسم للصفحة */
+    function bindReply() {
+      const form = document.getElementById('reply-form');
+      if (!form || !openChat) return;
+      const uid = openChat;
+      DK.chatUi.source = (mid) => store.chat.getAudio(uid, mid);
+      const send = async (message) => { if (!(await run(() => store.chat.sendAsAdmin(uid, message)))) throw new Error('send failed'); };
+      DK.chatUi.bindComposer(form, { sendText: (text) => send({ text }), sendVoice: (voice) => send({ voice }) });
     }
 
     /* تنبيه عند وصول رسالة جديدة من زبون: صوت + رسالة + إشعار نظام إن كانت الصفحة بالخلفية */
@@ -612,7 +622,7 @@
       const y = window.scrollY;
       main.innerHTML = views[tab]();
       drawTabs();
-      if (tab === 'chats' && openChat) paintThread();
+      if (tab === 'chats' && openChat) { paintThread(); bindReply(); }
       window.scrollTo(0, y);
     }
 
@@ -705,16 +715,6 @@
       if (!form) return;
       e.preventDefault();
       if (form.dataset.form === 'settings') await saveSettings(form);
-      if (form.dataset.form === 'chat-reply') {
-        const text = DK.chatUi.clean(form.text.value);
-        if (!text) return;
-        const button = form.querySelector('[type="submit"]');
-        button.disabled = true;
-        const ok = await run(() => store.chat.sendAsAdmin(form.dataset.id, text));
-        button.disabled = false;
-        if (ok) { form.text.value = ''; form.text.style.height = 'auto'; }
-        form.text.focus();
-      }
       if (form.dataset.form === 'price') {
         const product = state.products.find((p) => p.id === form.dataset.id);
         const price = U.parseDinars(form.price.value);
@@ -724,18 +724,7 @@
       }
     });
 
-    main.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches && e.target.matches('[data-chat-text]')
-        && window.matchMedia('(pointer: fine)').matches) {
-        e.preventDefault();
-        e.target.form.requestSubmit();
-      }
-    });
     main.addEventListener('input', (e) => {
-      if (e.target.matches && e.target.matches('[data-chat-text]')) {
-        e.target.style.height = 'auto';
-        e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
-      }
       if (e.target.id === 'psearch') { search = e.target.value; document.getElementById('plist').innerHTML = productRows(); }
       if (e.target.closest('[data-form="settings"]')) dirty = true;
     });
@@ -829,6 +818,7 @@
         state.chats = list;
         if (fresh.length) chatAlert(fresh[0]);
         update(['chats']);
+        if (openChat) paintThread(); // علامات القراءة تتغير مع حالة المحادثة
         markThreadRead();
       }, () => {
         if (!warned) { warned = true; DK.ui.toast('تعذّر تحميل المحادثات. انشر قواعد Firestore الجديدة (firestore.rules).'); }
