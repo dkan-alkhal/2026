@@ -422,6 +422,8 @@ body.is-chat .tabbar, body.is-chat .cartbar, body.is-chat .footer, body.is-chat 
 .chat__hello p { margin: .2rem 0 .8rem; color: var(--muted); }
 .chat__chips { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; }
 .chat__chip { padding: .3rem .8rem; font-size: .92rem; background: #fff; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; }
+.chat__quick { display: flex; gap: .4rem; margin-bottom: .5rem; padding-bottom: .1rem; overflow-x: auto; }
+.chat__quick .chat__chip { flex: none; white-space: nowrap; }
 .chat__chip:active { background: var(--surface-2); }
 .chat__day { align-self: center; margin: .6rem 0 .3rem; padding: .05rem .8rem; font-size: .78rem; color: var(--muted); background: rgb(255 255 255 / .92); border-radius: 8px; box-shadow: 0 1px 1px rgb(0 0 0 / .08); }
 

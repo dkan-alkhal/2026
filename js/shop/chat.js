@@ -64,7 +64,59 @@
     return st.isOpen ? 'مفتوح الآن · نرد عليك بأقرب وقت' : `مغلق الآن · ${st.detail}`;
   }
 
+  /* ---- تنبيه قوي عند وصول رد: صوت + اهتزاز + إشعار نظام إن كانت الصفحة بالخلفية ---- */
+  let actx = null;
+  function unlockSound() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!actx) actx = new Ctx();
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+  }
+  // المتصفح يمنع الصوت قبل أول لمسة، فنجهّزه عند أي لمسة بالموقع
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, unlockSound, { passive: true }));
+
+  function ring() {
+    try {
+      if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate([300, 150, 300, 150, 600]);
+    } catch (err) { /* غير مسموح */ }
+    if (!actx || actx.state !== 'running') return;
+    const t0 = actx.currentTime + 0.05;
+    [0, 0.45, 0.9, 1.6, 2.05, 2.5].forEach((delay) => {
+      [880, 1320].forEach((freq, i) => {
+        const osc = actx.createOscillator();
+        const gain = actx.createGain();
+        const t = t0 + delay + i * 0.14;
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+        osc.connect(gain).connect(actx.destination);
+        osc.start(t);
+        osc.stop(t + 0.35);
+      });
+    });
+  }
+
+  async function systemNotice(chat) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const options = { body: chat.lastMessage, icon: 'assets/icons/icon-192.png', tag: 'dk-reply', renotify: true, vibrate: [300, 150, 300], data: { url: './#/chat' } };
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      if (reg && reg.showNotification) await reg.showNotification('رد جديد من دكان الخال', options);
+      else new Notification('رد جديد من دكان الخال', options);
+    } catch (err) { console.warn('reply notice', err); }
+  }
+
   DK.chat = {
+    /* يُستدعى من app.js عند وصول رد (first: كان موجوداً أصلاً عند فتح الموقع) */
+    alert(chat, first) {
+      DK.ui.toast(first ? 'عندك رسالة جديدة من الإدارة 💬' : 'وصلك رد جديد من الإدارة 💬');
+      if (first) return;
+      ring();
+      if (document.hidden) systemNotice(chat);
+    },
+
     /* تُضبط من app.js */
     onChange: null,
     onIncoming: null,
@@ -94,7 +146,8 @@
           cur.chatLoaded = true;
           if (chat && chat.userUnread) {
             if (cur.route === 'chat' && !document.hidden) markRead();
-            else if (!cur.first && (!prev || !prev.userUnread || prev.lastAt !== chat.lastAt) && DK.chat.onIncoming) DK.chat.onIncoming(chat);
+            else if (cur.first && DK.chat.onIncoming) DK.chat.onIncoming(chat, true);
+            else if (!cur.first && (!prev || !prev.userUnread || prev.lastAt !== chat.lastAt) && DK.chat.onIncoming) DK.chat.onIncoming(chat, false);
           }
           cur.first = false;
           if (DK.chat.onChange) DK.chat.onChange();
@@ -139,6 +192,7 @@
               <h1 tabindex="-1">${TITLE}</h1>
               <p data-chat-status>${esc(statusLine())}</p>
             </div>
+            ${DK.call ? DK.call.button() : ''}
           </header>
           <div class="chat__msgs" id="chat-msgs" role="log" aria-live="polite" aria-label="الرسائل"></div>
           <div class="chat__foot">
@@ -191,6 +245,8 @@
 
     /* يرسل نصاً أو صوتاً؛ يعيد Promise يُرفض عند الفشل ليعيد الشريط النص لصاحبه */
     send(form, { text, voice }) {
+      // نطلب إذن الإشعارات مرة واحدة (من لمسة الزبون) ليصله الرد حتى والموقع بالخلفية
+      if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
       const name = form.elements.name.value.trim().slice(0, 60);
       return Promise.resolve(DK.store.chat.sendAsUser(cur.uid, {
         text, voice, name, identifier: DK.account.label(), exists: cur.chatLoaded ? !!cur.chat : undefined,

@@ -4,7 +4,7 @@
  * لا تمس طلبات Firebase ولا أي موقع خارجي.
  * عند تعديل الملفات يكفي رفعها؛ غيّر CACHE إن أردت تفريغ التخزين القديم.
  */
-const CACHE = 'dukkan-shell-v12';
+const CACHE = 'dukkan-shell-v13';
 const SHELL = ['./', 'index.html', 'css/styles.css', 'manifest.webmanifest', 'assets/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {

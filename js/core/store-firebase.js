@@ -202,7 +202,8 @@
             }
             await batch.commit();
           },
-          async sendAsAdmin(uid, message) {
+          /* contact: { name, identifier, exists } لبدء محادثة مع زبون لم يكتب بعد (من بطاقة الطلب) */
+          async sendAsAdmin(uid, message, contact) {
             const { text, voice } = typeof message === 'string' ? { text: message } : message;
             const ref = chatDoc(uid);
             const at = stamp();
@@ -213,7 +214,13 @@
               batch.set(ref.collection('audio').doc(msg.id), { data: voice.data, createdAt: at });
               batch.set(msg, { from: 'admin', voice: true, dur: voice.dur, wave: voice.wave, createdAt: at });
             } else batch.set(msg, { from: 'admin', text, createdAt: at });
-            batch.update(ref, { lastMessage: voice ? voiceLabel(voice.dur) : preview(text), lastAt: at, lastFrom: 'admin', userUnread: true, adminUnread: false });
+            const last = voice ? voiceLabel(voice.dur) : preview(text);
+            if (contact && contact.exists === false) {
+              batch.set(ref, {
+                name: String(contact.name || '').slice(0, 60), identifier: String(contact.identifier || 'زبون').slice(0, 120),
+                lastMessage: last, lastAt: at, lastFrom: 'admin', adminUnread: false, userUnread: true, createdAt: at,
+              });
+            } else batch.update(ref, { lastMessage: last, lastAt: at, lastFrom: 'admin', userUnread: true, adminUnread: false });
             await batch.commit();
           },
           markRead: (uid, who) => chatDoc(uid).update(who === 'admin' ? { adminUnread: false } : { userUnread: false }),
@@ -228,6 +235,47 @@
               }
             }
             await chatDoc(uid).delete();
+          },
+        };
+      })() : null,
+
+      /*
+       * المكالمات الصوتية (WebRTC): calls/{uid} مستند واحد لكل زبون (حالة المكالمة + عرض/جواب الاتصال)،
+       * و calls/{uid}/ice/{id} مرشّحات الاتصال. الصوت نفسه يمشي مباشرة بين الجهازين ولا يمر بـ Firebase.
+       */
+      call: options.auth ? (() => {
+        const ref = (uid) => col('calls').doc(uid);
+        const stamp = () => fb.firestore.FieldValue.serverTimestamp();
+        const map = (d) => { const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, updatedAt: toMs(x.updatedAt) }; };
+        const fail = (onError) => (err) => { console.error(err); if (onError) onError(err); };
+        return {
+          /* الزبون: يتابع مستنده فقط. المدير: يتابع آخر المكالمات. كلاهما يعطي قائمة المستندات التي تغيّرت */
+          watchOne: (uid, cb, onError) => ref(uid).onSnapshot((d) => { if (d.exists) cb([map(d)]); }, fail(onError)),
+          watchAll: (cb, onError) => col('calls').orderBy('updatedAt', 'desc').limit(20)
+            .onSnapshot((s) => cb(s.docChanges().filter((c) => c.type !== 'removed').map((c) => map(c.doc))), fail(onError)),
+          start: (uid, { callId, from, name, offer }) => ref(uid).set({ callId, from, name: String(name || '').slice(0, 80), state: 'ringing', offer, updatedAt: stamp() }),
+          /* يردّ على المكالمة إن كانت ما زالت ترنّ (أول من يردّ يفوز). يعيد true/false */
+          accept: (uid, callId, answer) => db.runTransaction(async (tx) => {
+            const d = await tx.get(ref(uid));
+            if (!d.exists || d.data().callId !== callId || d.data().state !== 'ringing') return false;
+            tx.update(ref(uid), { state: 'active', answer, updatedAt: stamp() });
+            return true;
+          }),
+          end: (uid, callId, reason, by) => db.runTransaction(async (tx) => {
+            const d = await tx.get(ref(uid));
+            if (!d.exists || d.data().callId !== callId || d.data().state === 'ended') return false;
+            tx.update(ref(uid), { state: 'ended', reason, endedBy: by, updatedAt: stamp() });
+            return true;
+          }),
+          addIce: (uid, { callId, from, c }) => ref(uid).collection('ice').add({ callId, from, c, createdAt: stamp() }),
+          watchIce: (uid, callId, cb) => ref(uid).collection('ice').where('callId', '==', callId)
+            .onSnapshot((s) => s.docChanges().forEach((ch) => { if (ch.type === 'added') cb(ch.doc.data()); }), fail()),
+          async clearIce(uid, callId) {
+            const snap = await ref(uid).collection('ice').where('callId', '==', callId).limit(100).get();
+            if (snap.empty) return;
+            const batch = db.batch();
+            snap.docs.forEach((d) => batch.delete(d.ref));
+            await batch.commit();
           },
         };
       })() : null,

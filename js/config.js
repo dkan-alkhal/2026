@@ -23,4 +23,6 @@ DK.config = Object.freeze({
   minOrderFils: 0,                            // الحد الأدنى لمجموع المنتجات، 0 = بدون حد
   deliveryZone: { lat: null, lng: null, radiusM: 800 }, // يُضبط من اللوحة
   siteUrl: '',                                // رابط الموقع بعد النشر
+  // خوادم إضافية للمكالمات الصوتية (TURN) إن فشلت المكالمات على بعض شبكات الجوال. مثال: [{ urls: 'turn:...', username: '...', credential: '...' }]
+  iceServers: [],
 });

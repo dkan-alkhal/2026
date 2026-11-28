@@ -107,7 +107,7 @@ body.staff { --tabbar-h: 66px; }
 .conv__id { font-size: .85rem; color: var(--muted); }
 .conv__last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv.is-unread .conv__last { font-weight: 800; }
-.thread { display: flex; flex-direction: column; height: min(62vh, 560px); margin-top: .6rem; overflow-y: auto; background: var(--chat-bg); border: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
+.thread { display: flex; flex-direction: column; height: clamp(220px, 38vh, 560px); margin-top: .6rem; overflow-y: auto; background: var(--chat-bg); border: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
 .thread .chat__msgs { flex: 1 0 auto; padding-block: .6rem; overflow: visible; }
 .chat__foot--admin { margin-bottom: .6rem; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); }
 .tabbar--staff > * { font-size: .78rem; }

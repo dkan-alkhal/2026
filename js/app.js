@@ -95,6 +95,7 @@
   /* تغيّرت حالة الدخول: نحدّث القائمة، وإن كان الزبون في صفحة إتمام الطلب نعيد رسمها */
   function onAccount() {
     DK.chat.sync(route.name);
+    DK.call.sync(DK.account.user() ? DK.account.user().uid : '');
     updateChrome();
     if (route.name === 'checkout') { draw(); window.scrollTo(0, 0); }
     else if (route.name === 'chat') draw();
@@ -102,7 +103,7 @@
 
   /* رد جديد من الإدارة: نقطة على أزرار الشات، وتنبيه إن كان الزبون في صفحة أخرى */
   DK.chat.onChange = () => { updateChrome(); if (route.name === 'chat') DK.chat.update(); };
-  DK.chat.onIncoming = () => DK.ui.toast('وصلك رد جديد من الإدارة');
+  DK.chat.onIncoming = (chat, first) => DK.chat.alert(chat, first);
 
   function updateInstall() {
     document.getElementById('install-btn').hidden = !DK.install.available();
@@ -416,6 +417,15 @@
     });
     try {
       const store = await DK.connectStore({ cache: true, auth: true });
+      if (store.call) {
+        DK.call.init({
+          role: 'user',
+          store,
+          myName: () => String(DK.utils.local.get('dk.customer.v1', {}).name || '').slice(0, 60),
+          nameOf: () => 'دكان الخال',
+          log: (uid, text) => store.chat.sendAsUser(uid, { text, name: String(DK.utils.local.get('dk.customer.v1', {}).name || '').slice(0, 60), identifier: DK.account.label() }),
+        });
+      }
       if (store.customer) DK.account.start(store, onAccount);
       store.watchSettings((s) => { state.settings = DK.mergeSettings(s); refresh(); }, failed);
       store.watchCategories((c) => { if (c.length) state.categories = c; refresh(); }, failed);

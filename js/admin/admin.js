@@ -45,12 +45,13 @@
       const cancel = b('cancelled', 'إلغاء', 'btn--danger');
       const pay = o.payment === 'cliq' && o.status !== 'cancelled'
         ? `<button type="button" class="btn ${o.paid ? 'btn--ghost' : 'btn--accent'}" data-act="paid" data-id="${esc(o.id)}" data-value="${o.paid ? '0' : '1'}">${o.paid ? 'إلغاء تأكيد التحويل' : 'وصل التحويل (CliQ)'}</button>` : '';
-      if (o.status === 'new') return pay + b('accepted', 'قبول الطلب') + cancel;
+      const talk = o.uid ? `<button type="button" class="btn btn--ghost" data-act="chat-order" data-uid="${esc(o.uid)}" data-name="${esc((o.customer || {}).name || '')}" data-phone="${esc((o.customer || {}).phone || '')}">شات مع الزبون</button>` : '';
+      if (o.status === 'new') return pay + talk + b('accepted', 'قبول الطلب') + cancel;
       if (o.status === 'accepted') {
-        return pay + (o.fulfillment === 'delivery' ? b('delivering', 'خرج للتوصيل') : b('done', 'تم التسليم')) + cancel;
+        return pay + talk + (o.fulfillment === 'delivery' ? b('delivering', 'خرج للتوصيل') : b('done', 'تم التسليم')) + cancel;
       }
-      if (o.status === 'delivering') return pay + b('done', 'تم التسليم') + cancel;
-      return pay + `<button type="button" class="btn btn--ghost" data-act="delete-order" data-id="${esc(o.id)}">حذف من السجل</button>`;
+      if (o.status === 'delivering') return pay + talk + b('done', 'تم التسليم') + cancel;
+      return pay + talk + `<button type="button" class="btn btn--ghost" data-act="delete-order" data-id="${esc(o.id)}">حذف من السجل</button>`;
     }
 
     /* تنبيه إن اختلفت أسعار الطلب عن أسعار المحل الحالية */
@@ -96,6 +97,8 @@
     let threadMsgs = [];
     let threadLoaded = false;
     let readingChat = false;
+    const contacts = new Map(); // uid -> {name, identifier} لزبائن فتحنا لهم شات من بطاقة الطلب قبل أن يكتبوا
+    const QUICK_REPLIES = ['أنا على الباب 🚪', 'أنا بالطريق إلك 🛵', 'ممكن توصفلي مكانك أكثر؟', 'طلبك جاهز'];
     const chatTitle = (c) => c.name || c.identifier || 'زبون';
     const chatUnread = () => state.chats.filter((c) => c.adminUnread).length;
 
@@ -157,18 +160,22 @@
     }
 
     function threadView() {
-      const c = state.chats.find((x) => x.id === openChat) || { id: openChat, name: '', identifier: '' };
+      const c = state.chats.find((x) => x.id === openChat) || { id: openChat, name: '', identifier: '', ...contacts.get(openChat) };
       const phone = DK.order.normalizePhone(c.identifier);
       return `
         <div class="toolbar">
           <button type="button" class="btn btn--ghost btn--sm" data-act="chat-back">← المحادثات</button>
-          <button type="button" class="btn btn--danger btn--sm" data-act="chat-delete" data-id="${esc(c.id)}">حذف المحادثة</button>
+          ${DK.call && DK.call.supported() ? `<button type="button" class="btn btn--accent btn--sm callstart" data-call-start data-call-uid="${esc(c.id)}" data-call-name="${esc(chatTitle(c))}">${DK.call.icons.phone}<span>مكالمة صوتية</span></button>` : ''}
+          ${state.chats.some((x) => x.id === c.id) ? `<button type="button" class="btn btn--danger btn--sm" data-act="chat-delete" data-id="${esc(c.id)}">حذف المحادثة</button>` : ''}
         </div>
         <h1 dir="auto">${esc(chatTitle(c))}</h1>
         ${c.name ? `<p class="muted" dir="auto">${esc(c.identifier)}</p>` : ''}
         ${phone ? `<div class="order__contact"><a class="btn btn--ghost" href="tel:${phone}">اتصال</a><a class="btn btn--ghost" href="https://wa.me/${DK.order.intlPhone(phone)}" target="_blank" rel="noopener">واتساب</a></div>` : ''}
         <div class="thread" id="thread" role="log" aria-live="polite"></div>
-        <div class="chat__foot chat__foot--admin" data-thread-foot>${DK.chatUi.composer({ id: 'reply-form', placeholder: 'اكتب ردك…', label: 'ردك' })}</div>`;
+        <div class="chat__foot chat__foot--admin" data-thread-foot>
+          <div class="chat__quick">${QUICK_REPLIES.map((q) => `<button type="button" class="chat__chip" data-quick-send="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+          ${DK.chatUi.composer({ id: 'reply-form', placeholder: 'اكتب ردك…', label: 'ردك' })}
+        </div>`;
     }
 
     /* شريط الرد (نص أو صوت) يُربط بعد كل رسم للصفحة */
@@ -177,7 +184,15 @@
       if (!form || !openChat) return;
       const uid = openChat;
       DK.chatUi.source = (mid) => store.chat.getAudio(uid, mid);
-      const send = async (message) => { if (!(await run(() => store.chat.sendAsAdmin(uid, message)))) throw new Error('send failed'); };
+      const send = async (message) => {
+        const exists = state.chats.some((x) => x.id === uid);
+        const ok = await run(() => store.chat.sendAsAdmin(uid, message, { ...contacts.get(uid), exists }));
+        if (!ok) throw new Error('send failed');
+      };
+      form.closest('[data-thread-foot]').querySelector('.chat__quick').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-quick-send]');
+        if (b) send({ text: b.dataset.quickSend }).catch(() => {});
+      });
       DK.chatUi.bindComposer(form, { sendText: (text) => send({ text }), sendVoice: (voice) => send({ voice }) });
     }
 
@@ -658,6 +673,14 @@
       const category = state.categories.find((c) => c.id === id);
       if (act === 'filter') { filter = b.dataset.value; draw(); }
       if (act === 'chat-open') openThread(id);
+      if (act === 'chat-order') {
+        // فتح محادثة مع صاحب الطلب (حتى لو لم يراسلنا من قبل)
+        const { uid, name, phone } = b.dataset;
+        contacts.set(uid, { name, identifier: phone || 'زبون' });
+        tab = 'chats';
+        dirty = false;
+        openThread(uid);
+      }
       if (act === 'chat-back') { closeThread(); draw(); }
       if (act === 'chat-delete' && window.confirm('حذف هذه المحادثة وكل رسائلها نهائياً؟')) {
         b.disabled = true;
@@ -808,6 +831,15 @@
       DK.alert.sync(list.filter((o) => o.status === 'new'));
       update(['orders']);
     }, failed);
+    if (store.call) {
+      DK.call.init({
+        role: 'admin',
+        store,
+        myName: () => 'دكان الخال',
+        nameOf: (uid) => { const c = state.chats.find((x) => x.id === uid); return c ? chatTitle(c) : (contacts.get(uid) || {}).name || ''; },
+        log: (uid, text) => store.chat.sendAsAdmin(uid, { text }, { ...contacts.get(uid), exists: state.chats.some((x) => x.id === uid) }),
+      });
+    }
     if (store.chat) {
       let known = null; // معرّف المحادثة -> وقت آخر رسالة شوهدت (أول تحميل لا يُنبّه)
       let warned = false;

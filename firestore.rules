@@ -150,6 +150,18 @@ service cloud.firestore {
         && request.resource.data.userUnread == false
         && request.resource.data.lastAt == request.time
         && request.resource.data.createdAt == request.time;
+      // المدير يبدأ المحادثة مع زبون لم يكتب له بعد (من زر «شات مع الزبون» في بطاقة الطلب)
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'identifier', 'lastMessage', 'lastAt', 'lastFrom', 'adminUnread', 'userUnread', 'createdAt'])
+        && request.resource.data.keys().hasAll(['name', 'identifier', 'lastMessage', 'lastAt', 'lastFrom', 'adminUnread', 'userUnread', 'createdAt'])
+        && validText(request.resource.data.name, 0, 60)
+        && validText(request.resource.data.identifier, 3, 120)
+        && validText(request.resource.data.lastMessage, 1, 200)
+        && request.resource.data.lastFrom == 'admin'
+        && request.resource.data.adminUnread == false
+        && request.resource.data.userUnread == true
+        && request.resource.data.lastAt == request.time
+        && request.resource.data.createdAt == request.time;
       allow update: if request.auth != null && (
         (request.auth.uid == uid && (
           (chatChanged().hasOnly(['lastMessage', 'lastAt', 'lastFrom', 'adminUnread'])
@@ -198,6 +210,51 @@ service cloud.firestore {
           && request.resource.data.data.size() > 100 && request.resource.data.data.size() <= 700000;
         allow update: if false;
         allow delete: if isAdmin();
+      }
+    }
+
+    // المكالمات الصوتية (WebRTC): مستند واحد لكل زبون calls/{uid}. الزبون أو المدير فقط.
+    // الصوت نفسه لا يمر هنا؛ هنا فقط إشارة الرنين وعرض/جواب الاتصال (SDP) ومرشّحات الشبكة.
+    function callParty(uid) { return request.auth != null && (request.auth.uid == uid || isAdmin()); }
+    function callStarter(uid, d) { return request.auth != null && ((d.from == 'user' && request.auth.uid == uid) || (d.from == 'admin' && isAdmin())); }
+    function sdpOk(x, kind) { return x.keys().hasOnly(['type', 'sdp']) && x.type == kind && validText(x.sdp, 10, 12000); }
+    function callOk(d) {
+      return d.keys().hasOnly(['callId', 'from', 'name', 'state', 'offer', 'answer', 'reason', 'endedBy', 'updatedAt'])
+        && d.keys().hasAll(['callId', 'from', 'state', 'updatedAt'])
+        && validText(d.callId, 8, 40)
+        && d.from in ['user', 'admin']
+        && d.state in ['ringing', 'active', 'ended']
+        && d.updatedAt == request.time
+        && (!('name' in d) || validText(d.name, 0, 80))
+        && (!('offer' in d) || sdpOk(d.offer, 'offer'))
+        && (!('answer' in d) || sdpOk(d.answer, 'answer'))
+        && (!('reason' in d) || d.reason in ['ended', 'declined', 'missed', 'failed'])
+        && (!('endedBy' in d) || d.endedBy in ['user', 'admin']);
+    }
+
+    match /calls/{uid} {
+      allow get: if callParty(uid);
+      allow list: if isAdmin();
+      // مكالمة جديدة (ترنّ): من الزبون لنفسه أو من المدير للزبون
+      allow create: if callParty(uid) && callOk(request.resource.data)
+        && request.resource.data.state == 'ringing' && 'offer' in request.resource.data
+        && callStarter(uid, request.resource.data);
+      allow update: if callParty(uid) && callOk(request.resource.data) && (
+        (request.resource.data.state == 'ringing' && 'offer' in request.resource.data && callStarter(uid, request.resource.data))
+        || (request.resource.data.callId == resource.data.callId && request.resource.data.state in ['active', 'ended']));
+      allow delete: if isAdmin();
+
+      match /ice/{id} {
+        allow get, list: if callParty(uid);
+        allow create: if callParty(uid)
+          && request.resource.data.keys().hasOnly(['callId', 'from', 'c', 'createdAt'])
+          && request.resource.data.keys().hasAll(['callId', 'from', 'c', 'createdAt'])
+          && validText(request.resource.data.callId, 8, 40)
+          && validText(request.resource.data.c, 2, 1500)
+          && callStarter(uid, request.resource.data)
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if callParty(uid);
       }
     }
 
