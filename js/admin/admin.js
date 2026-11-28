@@ -8,10 +8,10 @@
   const tabs = document.getElementById('tabs');
   const editor = document.getElementById('editor');
   const ICONS = { candy: 'سكاكر', bottle: 'منظفات', sack: 'تموين', basket: 'سلة', box: 'علبة', shop: 'دكان' };
-  const TABS = [['orders', 'الطلبات', 'list'], ['products', 'المنتجات', 'box'], ['categories', 'الأقسام', 'grid'], ['requests', 'طلبات التوفير', 'basket'], ['settings', 'الإعدادات', 'gear']];
+  const TABS = [['orders', 'الطلبات', 'list'], ['chats', 'المحادثات', 'chat'], ['products', 'المنتجات', 'box'], ['categories', 'الأقسام', 'grid'], ['requests', 'طلبات التوفير', 'basket'], ['settings', 'الإعدادات', 'gear']];
 
   DK.staff.start(['admin'], async (store) => {
-    const state = { orders: [], products: [], categories: [], requests: [], settings: DK.mergeSettings() };
+    const state = { orders: [], products: [], categories: [], requests: [], chats: [], settings: DK.mergeSettings() };
     DK.alert.init();
     let tab = 'orders';
     let filter = 'new';
@@ -88,6 +88,100 @@
         </ul>
         <div class="chips">${groups.map(([g, label]) => `<button type="button" data-act="filter" data-value="${g}"${g === filter ? ' aria-current="true"' : ''}>${label} (${state.orders.filter((o) => inGroup(o, g)).length})</button>`).join('')}</div>
         <div class="orders">${list.length ? list.map((o) => `<div>${priceWarning(o)}${DK.staff.orderCard(o, orderActions(o))}</div>`).join('') : '<div class="blank"><p>لا توجد طلبات في هذه القائمة.</p></div>'}</div>`;
+    }
+
+    /* ---------- المحادثات (شات الزبائن) ---------- */
+    let openChat = '';       // uid المحادثة المفتوحة
+    let offThread = null;
+    let threadMsgs = [];
+    let threadLoaded = false;
+    let readingChat = false;
+    const chatTitle = (c) => c.name || c.identifier || 'زبون';
+    const chatUnread = () => state.chats.filter((c) => c.adminUnread).length;
+
+    function paintThread() {
+      const box = document.getElementById('thread');
+      if (!box) return;
+      const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 120 || !box.dataset.ready;
+      box.dataset.ready = '1';
+      box.innerHTML = !threadLoaded ? '<p class="chat__empty">جارٍ التحميل…</p>'
+        : threadMsgs.length ? `<div class="chat__msgs">${DK.chatUi.bubbles(threadMsgs, 'admin')}</div>` : '<p class="chat__empty">لا توجد رسائل.</p>';
+      if (nearEnd) box.scrollTop = box.scrollHeight;
+    }
+
+    /* قراءة المحادثة المفتوحة = تصفير علامة «غير مقروء» */
+    function markThreadRead() {
+      const c = state.chats.find((x) => x.id === openChat);
+      if (!c || !c.adminUnread || document.hidden || readingChat) return;
+      readingChat = true;
+      Promise.resolve(store.chat.markRead(openChat, 'admin')).catch((e) => console.error(e)).finally(() => { readingChat = false; });
+    }
+
+    function closeThread() {
+      if (offThread) offThread();
+      offThread = null;
+      openChat = '';
+      threadMsgs = [];
+      threadLoaded = false;
+    }
+
+    function openThread(uid) {
+      closeThread();
+      openChat = uid;
+      offThread = store.chat.watchMessages(uid, (list) => {
+        threadMsgs = list;
+        threadLoaded = true;
+        paintThread();
+        markThreadRead();
+      }, () => { threadLoaded = true; DK.ui.toast('تعذّر تحميل الرسائل.'); paintThread(); });
+      draw();
+      window.scrollTo(0, 0);
+    }
+
+    function chatsView() {
+      if (!store.chat) return '<div class="toolbar"><h1>المحادثات</h1></div><p class="notice">الشات يعمل مع Firebase فقط (وليس في الوضع التجريبي).</p>';
+      if (openChat) return threadView();
+      const list = state.chats;
+      return `
+        <div class="toolbar"><h1>المحادثات <span class="count">${list.length}</span></h1></div>
+        <p class="muted">رسائل الزبائن من «شات مع الإدارة». اضغط محادثة لتقرأها وترد.</p>
+        ${list.length ? `<div class="convs">${list.map((c) => `
+          <button type="button" class="conv${c.adminUnread ? ' is-unread' : ''}" data-act="chat-open" data-id="${esc(c.id)}">
+            <span class="conv__top"><strong dir="auto">${esc(chatTitle(c))}</strong><time>${esc(U.formatDateTime(c.lastAt))}</time></span>
+            ${c.name ? `<span class="conv__id" dir="auto">${esc(c.identifier)}</span>` : ''}
+            <span class="conv__last" dir="auto">${c.lastFrom === 'admin' ? 'أنت: ' : ''}${esc(c.lastMessage)}</span>
+          </button>`).join('')}</div>` : '<div class="blank"><p>لا توجد محادثات بعد.</p></div>'}`;
+    }
+
+    function threadView() {
+      const c = state.chats.find((x) => x.id === openChat) || { id: openChat, name: '', identifier: '' };
+      const phone = DK.order.normalizePhone(c.identifier);
+      return `
+        <div class="toolbar">
+          <button type="button" class="btn btn--ghost btn--sm" data-act="chat-back">← المحادثات</button>
+          <button type="button" class="btn btn--danger btn--sm" data-act="chat-delete" data-id="${esc(c.id)}">حذف المحادثة</button>
+        </div>
+        <h1 dir="auto">${esc(chatTitle(c))}</h1>
+        ${c.name ? `<p class="muted" dir="auto">${esc(c.identifier)}</p>` : ''}
+        ${phone ? `<div class="order__contact"><a class="btn btn--ghost" href="tel:${phone}">اتصال</a><a class="btn btn--ghost" href="https://wa.me/${DK.order.intlPhone(phone)}" target="_blank" rel="noopener">واتساب</a></div>` : ''}
+        <div class="thread" id="thread" role="log" aria-live="polite"></div>
+        <form class="reply" data-form="chat-reply" data-id="${esc(c.id)}" novalidate>
+          <textarea name="text" rows="1" maxlength="${DK.chatUi.MAX}" placeholder="اكتب ردك…" aria-label="ردك" data-chat-text></textarea>
+          <button type="submit" class="btn btn--accent">إرسال</button>
+        </form>`;
+    }
+
+    /* تنبيه عند وصول رسالة جديدة من زبون: صوت + رسالة + إشعار نظام إن كانت الصفحة بالخلفية */
+    async function chatAlert(c) {
+      DK.staff.beep();
+      DK.ui.toast(`رسالة جديدة من ${chatTitle(c)}`);
+      if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+      const options = { body: c.lastMessage, icon: 'assets/icons/icon-192.png', tag: 'dk-chat', renotify: true, data: { url: './admin.html' } };
+      try {
+        const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+        if (reg && reg.showNotification) await reg.showNotification('رسالة جديدة', options);
+        else new Notification('رسالة جديدة', options);
+      } catch (err) { console.warn('chat notice', err); }
     }
 
     /* ---------- المنتجات ---------- */
@@ -497,32 +591,36 @@
     }
 
     /* ---------- الرسم والأحداث ---------- */
-    const views = { orders: ordersView, products: productsView, categories: categoriesView, requests: requestsView, settings: settingsView };
+    const views = { orders: ordersView, chats: chatsView, products: productsView, categories: categoriesView, requests: requestsView, settings: settingsView };
 
     function drawTabs() {
       const fresh = state.orders.filter((o) => o.status === 'new').length;
       const asked = requestGroups().length;
+      const talk = chatUnread();
       tabs.hidden = false;
       tabs.innerHTML = TABS.map(([id, label, icon]) => {
-        const n = id === 'orders' ? fresh : id === 'requests' ? asked : 0;
+        const n = id === 'orders' ? fresh : id === 'requests' ? asked : id === 'chats' ? talk : 0;
         return `
         <button type="button" data-tab="${id}"${id === tab ? ' aria-current="page"' : ''}>
           <span class="ico">${DK.icons[icon]}</span>${label}${n ? `<b class="count">${n}</b>` : ''}
         </button>`;
       }).join('');
-      document.title = `${fresh ? `(${fresh}) ` : ''}إدارة البقالة | دكان الخال`;
+      document.title = `${fresh + talk ? `(${fresh + talk}) ` : ''}إدارة البقالة | دكان الخال`;
     }
 
     function draw() {
       const y = window.scrollY;
       main.innerHTML = views[tab]();
       drawTabs();
+      if (tab === 'chats' && openChat) paintThread();
       window.scrollTo(0, y);
     }
 
     /* عند وصول بيانات جديدة لا نمسح ما يكتبه المدير */
     function update(affected) {
       drawTabs();
+      // محادثة مفتوحة: رسائلها تُرسم لوحدها، وإعادة رسم الصفحة قد تمسح ردّاً لم يُرسل بعد
+      if (tab === 'chats' && openChat) return;
       if (!affected.includes(tab) || (tab === 'settings' && dirty)) return;
       const a = document.activeElement;
       if (a && main.contains(a) && a.matches('input:not([type="checkbox"]), textarea, select')) {
@@ -536,6 +634,7 @@
       const b = e.target.closest('[data-tab]');
       if (!b) return;
       tab = b.dataset.tab;
+      closeThread();
       dirty = false;
       draw();
       window.scrollTo(0, 0);
@@ -548,6 +647,14 @@
       const product = state.products.find((p) => p.id === id);
       const category = state.categories.find((c) => c.id === id);
       if (act === 'filter') { filter = b.dataset.value; draw(); }
+      if (act === 'chat-open') openThread(id);
+      if (act === 'chat-back') { closeThread(); draw(); }
+      if (act === 'chat-delete' && window.confirm('حذف هذه المحادثة وكل رسائلها نهائياً؟')) {
+        b.disabled = true;
+        const ok = await run(() => store.chat.deleteChat(id), 'حُذفت المحادثة');
+        b.disabled = false;
+        if (ok) { closeThread(); draw(); }
+      }
       if (act === 'sound') { sound = DK.staff.enableSound(); draw(); }
       if (act === 'status') {
         if (b.dataset.next === 'cancelled' && !window.confirm('إلغاء هذا الطلب؟')) return;
@@ -598,6 +705,16 @@
       if (!form) return;
       e.preventDefault();
       if (form.dataset.form === 'settings') await saveSettings(form);
+      if (form.dataset.form === 'chat-reply') {
+        const text = DK.chatUi.clean(form.text.value);
+        if (!text) return;
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+        const ok = await run(() => store.chat.sendAsAdmin(form.dataset.id, text));
+        button.disabled = false;
+        if (ok) { form.text.value = ''; form.text.style.height = 'auto'; }
+        form.text.focus();
+      }
       if (form.dataset.form === 'price') {
         const product = state.products.find((p) => p.id === form.dataset.id);
         const price = U.parseDinars(form.price.value);
@@ -607,7 +724,18 @@
       }
     });
 
+    main.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches && e.target.matches('[data-chat-text]')
+        && window.matchMedia('(pointer: fine)').matches) {
+        e.preventDefault();
+        e.target.form.requestSubmit();
+      }
+    });
     main.addEventListener('input', (e) => {
+      if (e.target.matches && e.target.matches('[data-chat-text]')) {
+        e.target.style.height = 'auto';
+        e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
+      }
       if (e.target.id === 'psearch') { search = e.target.value; document.getElementById('plist').innerHTML = productRows(); }
       if (e.target.closest('[data-form="settings"]')) dirty = true;
     });
@@ -691,6 +819,21 @@
       DK.alert.sync(list.filter((o) => o.status === 'new'));
       update(['orders']);
     }, failed);
+    if (store.chat) {
+      let known = null; // معرّف المحادثة -> وقت آخر رسالة شوهدت (أول تحميل لا يُنبّه)
+      let warned = false;
+      store.chat.watchChats((list) => {
+        const fresh = known ? list.filter((c) => c.lastFrom === 'user' && c.adminUnread && !(known.get(c.id) >= c.lastAt)
+          && !(c.id === openChat && !document.hidden)) : [];
+        known = new Map(list.map((c) => [c.id, c.lastAt]));
+        state.chats = list;
+        if (fresh.length) chatAlert(fresh[0]);
+        update(['chats']);
+        markThreadRead();
+      }, () => {
+        if (!warned) { warned = true; DK.ui.toast('تعذّر تحميل المحادثات. انشر قواعد Firestore الجديدة (firestore.rules).'); }
+      });
+    }
     store.watchRequests((list) => {
       state.requests = list;
       if (detectRequest(list, () => true)) { DK.staff.beep(); DK.ui.toast('زبون طلب منتجاً غير متوفر'); }

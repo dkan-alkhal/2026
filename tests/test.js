@@ -12,7 +12,7 @@ global.addEventListener = () => {};
 
 const root = path.join(__dirname, '..');
 ['js/config.js', 'js/data/categories.js', 'js/data/demo-products.js', 'js/core/utils.js', 'js/core/hours.js',
-  'js/core/order.js', 'js/shop/account.js', 'js/core/store-local.js', 'js/core/data-store.js', 'js/core/router.js']
+  'js/core/order.js', 'js/ui/chat-ui.js', 'js/shop/account.js', 'js/core/store-local.js', 'js/core/data-store.js', 'js/core/router.js']
   .forEach((f) => require(path.join(root, f)));
 const { DK } = global;
 const U = DK.utils;
@@ -157,5 +157,15 @@ const at = (time) => DK.hours.status(date(time)).isOpen;
   assert.ok(P('12345').error);
   assert.ok(P('abc@x').error);
   assert.ok(P('').error);
+  // الشات: تنظيف النص ورسم الفقاعات
+  const C = DK.chatUi;
+  assert.strictEqual(C.clean('  مرحبا  \r\n\r\n\r\n\r\nكيفك؟  '), 'مرحبا\n\nكيفك؟');
+  assert.strictEqual(C.clean('   '), '');
+  assert.strictEqual(C.clean('x'.repeat(C.MAX + 50)).length, C.MAX);
+  const bubbles = C.bubbles([{ from: 'user', text: '<b>hi</b>', createdAt: Date.now() }, { from: 'admin', text: 'أهلاً', createdAt: Date.now() }], 'user');
+  assert.ok(bubbles.includes('msg--mine') && bubbles.includes('msg--theirs'));
+  assert.ok(bubbles.includes('&lt;b&gt;hi&lt;/b&gt;') && !bubbles.includes('<b>hi</b>'));
+  assert.strictEqual((bubbles.match(/chat__day/g) || []).length, 1);
+  assert.strictEqual(store.chat, undefined); // الوضع التجريبي: بلا شات
   console.log('نجحت جميع الاختبارات');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -130,6 +130,57 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // الشات: كل زبون له محادثة واحدة باسم uid حسابه (chats/{uid}) ورسائلها تحتها. المدير يقرأ ويرد على الكل.
+    // الزبون لا يستطيع قراءة محادثة غيره، والمعرّف (identifier) يجب أن يطابق بريد حسابه فلا يمكن انتحال رقم غيره.
+    function chatChanged() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    match /chats/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'identifier', 'lastMessage', 'lastAt', 'lastFrom', 'adminUnread', 'userUnread', 'createdAt'])
+        && request.resource.data.keys().hasAll(['name', 'identifier', 'lastMessage', 'lastAt', 'lastFrom', 'adminUnread', 'userUnread', 'createdAt'])
+        && validText(request.resource.data.name, 0, 60)
+        && validText(request.resource.data.identifier, 3, 120)
+        && (request.auth.token.get('email', '') == request.resource.data.identifier
+            || request.auth.token.get('email', '') == request.resource.data.identifier + '@phone.dukkan-alkhal.com')
+        && validText(request.resource.data.lastMessage, 1, 200)
+        && request.resource.data.lastFrom == 'user'
+        && request.resource.data.adminUnread == true
+        && request.resource.data.userUnread == false
+        && request.resource.data.lastAt == request.time
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null && (
+        (request.auth.uid == uid && (
+          (chatChanged().hasOnly(['lastMessage', 'lastAt', 'lastFrom', 'adminUnread'])
+            && validText(request.resource.data.lastMessage, 1, 200)
+            && request.resource.data.lastFrom == 'user'
+            && request.resource.data.adminUnread == true
+            && request.resource.data.lastAt == request.time)
+          || (chatChanged().hasOnly(['userUnread']) && request.resource.data.userUnread == false)))
+        || (isAdmin() && (
+          (chatChanged().hasOnly(['lastMessage', 'lastAt', 'lastFrom', 'userUnread', 'adminUnread'])
+            && validText(request.resource.data.lastMessage, 1, 200)
+            && request.resource.data.lastFrom == 'admin'
+            && request.resource.data.userUnread == true
+            && request.resource.data.adminUnread == false
+            && request.resource.data.lastAt == request.time)
+          || (chatChanged().hasOnly(['adminUnread']) && request.resource.data.adminUnread == false))));
+      allow delete: if isAdmin();
+
+      match /messages/{mid} {
+        allow get, list: if request.auth != null && (request.auth.uid == uid || isAdmin());
+        allow create: if request.auth != null
+          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt'])
+          && validText(request.resource.data.text, 1, 1000)
+          && request.resource.data.createdAt == request.time
+          && ((request.auth.uid == uid && request.resource.data.from == 'user')
+              || (isAdmin() && request.resource.data.from == 'admin'));
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
     match /orders/{id} {
       // إرسال الطلب يتطلب زبوناً مسجّل الدخول
       allow create: if request.auth != null && validOrder(request.resource.data);

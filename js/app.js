@@ -57,6 +57,8 @@
     const promoOn = DK.checkout.promoVisible(state.settings) === true
       && !promoClosed() && !['checkout', 'done'].includes(route.name);
     if (promo.hidden === promoOn) promo.hidden = !promoOn;
+    const chatDot = DK.chat.unread();
+    document.querySelectorAll('[data-chat-dot]').forEach((el) => { el.hidden = !chatDot; });
     const accountBox = document.querySelector('[data-account]');
     accountBox.hidden = !DK.account.user();
     accountBox.querySelector('[data-account-label]').textContent = DK.account.label();
@@ -92,9 +94,15 @@
 
   /* تغيّرت حالة الدخول: نحدّث القائمة، وإن كان الزبون في صفحة إتمام الطلب نعيد رسمها */
   function onAccount() {
+    DK.chat.sync(route.name);
     updateChrome();
     if (route.name === 'checkout') { draw(); window.scrollTo(0, 0); }
+    else if (route.name === 'chat') draw();
   }
+
+  /* رد جديد من الإدارة: نقطة على أزرار الشات، وتنبيه إن كان الزبون في صفحة أخرى */
+  DK.chat.onChange = () => { updateChrome(); if (route.name === 'chat') DK.chat.update(); };
+  DK.chat.onIncoming = () => DK.ui.toast('وصلك رد جديد من الإدارة');
 
   function updateInstall() {
     document.getElementById('install-btn').hidden = !DK.install.available();
@@ -129,13 +137,16 @@
       case 'cart': return V.cart(state);
       case 'checkout': return DK.checkout.render(state);
       case 'done': return DK.checkout.done(state);
+      case 'chat': return DK.chat.render();
       default: return V.notFound();
     }
   }
 
   function draw() {
     main.innerHTML = view();
+    document.body.classList.toggle('is-chat', route.name === 'chat');
     if (route.name === 'checkout') DK.checkout.mount(state);
+    if (route.name === 'chat') DK.chat.mount();
     updateStatus();
     updateChrome();
   }
@@ -146,6 +157,8 @@
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
+      // الشات: نحدّث الرسائل فقط حتى لا يضيع ما يكتبه الزبون
+      if (route.name === 'chat') { DK.chat.update(); updateStatus(); updateChrome(); return; }
       const active = document.activeElement;
       const typing = active && main.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
       const form = document.getElementById('checkout');
@@ -166,6 +179,7 @@
   function onRoute(next, moveFocus) {
     const fromHome = route.name === 'home' && next.name === 'search';
     route = next;
+    DK.chat.sync(route.name);
     limit = 40;
     if (route.name !== 'search') query = '';
     draw();
@@ -180,7 +194,7 @@
       ? `${state.settings.storeName} | ${state.settings.area}`
       : `${heading.textContent} | ${state.settings.storeName}`;
     if (moveFocus) {
-      window.scrollTo(0, 0);
+      if (route.name === 'chat') DK.chat.scrollEnd(); else window.scrollTo(0, 0);
       const input = main.querySelector('[data-search] input');
       if (fromHome && input) {
         input.focus();
@@ -319,7 +333,7 @@
     copy: () => DK.share.copy(dialog.querySelector('[data-url]'), DK.ui.toast),
     close: () => dialog.close(),
     'send-receipt': (b) => DK.receipt.send(b.dataset.id),
-    'auth-mode': (b) => { DK.account.setMode(b.dataset.mode); if (route.name === 'checkout') draw(); },
+    'auth-mode': (b) => { DK.account.setMode(b.dataset.mode); if (['checkout', 'chat'].includes(route.name)) draw(); },
     'toggle-pass': (b) => { const f = b.form; if (f && f.password) f.password.type = b.checked ? 'text' : 'password'; },
     signout: async () => { closeMenu(); await DK.account.signOut(); DK.ui.toast('تم تسجيل الخروج'); },
     locate: (b) => DK.checkout.locate(b, state),

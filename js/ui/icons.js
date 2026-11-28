@@ -21,6 +21,7 @@
     cash: line('<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6.500 12h.01M17.500 12h.01"/>'),
     phone: line('<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M11 18h2"/>'),
     share: line('<circle cx="18" cy="5.500" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.500" r="2.5"/><path d="m8.200 10.800 7.600-4.100M8.200 13.200l7.600 4.100"/>'),
+    chat: line('<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h8M8 13h5"/>'),
     dots: line('<circle cx="12" cy="5" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="12" cy="19" r="1.600"/>'),
     heart: line('<path d="M12 20s-7-4.400-7-10a4 4 0 0 1 7-2.600A4 4 0 0 1 19 10c0 5.600-7 10-7 10Z"/>'),
     candy: line('<circle cx="12" cy="12" r="5"/><path d="M8.500 8.500 4 6 3 11l4.300.8M15.500 15.500 20 18l1-5-4.300-.8"/><path d="M10 14c3 0 4-1 4-4"/>'),

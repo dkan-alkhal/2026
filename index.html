@@ -50,6 +50,7 @@
         <a href="#/" data-nav="home">الرئيسية</a>
         <a href="#/categories" data-nav="categories">الأقسام</a>
         <a href="#/orders" data-nav="orders">طلباتي <b class="count" data-orders-count></b></a>
+        <a href="#/chat" data-nav="chat">شات مع الإدارة<i class="chatdot" data-chat-dot hidden></i></a>
       </nav>
       <a class="cartlink" href="#/cart" data-nav="cart">
         <span class="ico" data-icon="basket"></span><span>السلة</span><b class="count" data-count></b>
@@ -74,6 +75,7 @@
       <p class="footer__name">دكان الخال</p>
       <p>مخيم مأدبا. الدوام <span data-hours>من 9 صباحاً حتى 12 ليلاً</span>.</p>
       <div class="actions footer__links" data-contact></div>
+      <p class="footer__chat"><a class="btn btn--accent btn--lg" href="#/chat"><span class="ico" data-icon="chat"></span>شات مع الإدارة<i class="chatdot" data-chat-dot hidden></i></a></p>
     </div>
   </footer>
 
@@ -86,6 +88,7 @@
     <a href="#/categories" data-nav="categories"><span class="ico" data-icon="grid"></span>الأقسام</a>
     <a href="#/orders" data-nav="orders"><span class="ico" data-icon="list"></span>طلباتي<b class="count" data-orders-count></b></a>
     <a href="#/cart" data-nav="cart"><span class="ico" data-icon="basket"></span>السلة</a>
+    <a href="#/chat" data-nav="chat" aria-label="شات مع الإدارة"><span class="ico" data-icon="chat"></span>الشات<i class="chatdot" data-chat-dot hidden></i></a>
   </nav>
 
   <dialog id="share-dialog" class="dialog" aria-labelledby="share-title">
@@ -127,6 +130,7 @@
       <section class="drawer__sec">
         <h3>المزيد</h3>
         <div class="drawer__links">
+          <a href="#/chat">شات مع الإدارة<i class="chatdot" data-chat-dot hidden></i></a>
           <a href="#/favorites">المفضلة <b class="count" data-fav-count></b></a>
           <button type="button" data-action="share">شارك رابط الدكان</button>
           <button type="button" data-action="install" id="install-btn" hidden>ثبّت التطبيق على هاتفك</button>
@@ -164,6 +168,7 @@
   <script defer src="js/core/router.js"></script>
   <script defer src="js/ui/icons.js"></script>
   <script defer src="js/ui/common.js"></script>
+  <script defer src="js/ui/chat-ui.js"></script>
   <script defer src="js/ui/views.js"></script>
   <script defer src="js/ui/share.js"></script>
   <script defer src="js/shop/cart.js"></script>
@@ -171,6 +176,7 @@
   <script defer src="js/shop/requests.js"></script>
   <script defer src="js/shop/history.js"></script>
   <script defer src="js/shop/account.js"></script>
+  <script defer src="js/shop/chat.js"></script>
   <script defer src="js/shop/receipt.js"></script>
   <script defer src="js/ui/extras.js"></script>
   <script defer src="js/shop/checkout.js"></script>

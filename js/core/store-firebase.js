@@ -144,6 +144,67 @@
         await batch.commit();
       },
 
+      /*
+       * الشات: chats/{uid} (ملخص المحادثة وعلامات «غير مقروء») و chats/{uid}/messages (الرسائل).
+       * الزبون يكتب رسائله من حسابه، والمدير يرد ويقرأ الكل. يتوفر فقط عند طلب options.auth.
+       */
+      chat: options.auth ? (() => {
+        const chatDoc = (uid) => col('chats').doc(uid);
+        const stamp = () => fb.firestore.FieldValue.serverTimestamp();
+        const preview = (t) => String(t).replace(/\s+/g, ' ').trim().slice(0, 200);
+        const summary = (d) => {
+          const x = d.data({ serverTimestamps: 'estimate' });
+          return { ...x, id: d.id, lastAt: toMs(x.lastAt), createdAt: toMs(x.createdAt) };
+        };
+        const fail = (onError) => (err) => { console.error(err); if (onError) onError(err); };
+        return {
+          watchMine: (uid, cb, onError) => chatDoc(uid).onSnapshot((d) => cb(d.exists ? summary(d) : null), fail(onError)),
+          watchMessages: (uid, cb, onError) => chatDoc(uid).collection('messages')
+            .orderBy('createdAt', 'desc').limit(200)
+            .onSnapshot((s) => cb(s.docs.map((d) => {
+              const x = d.data({ serverTimestamps: 'estimate' });
+              return { id: d.id, from: x.from, text: x.text, createdAt: toMs(x.createdAt) };
+            }).reverse()), fail(onError)),
+          watchChats: (cb, onError) => watch(col('chats').orderBy('lastAt', 'desc').limit(100), (s) => s.docs.map(summary), cb, onError),
+
+          /* known: هل مستند المحادثة موجود؟ (undefined = نسأل الخادم) */
+          async sendAsUser(uid, { text, name, identifier, exists }) {
+            const ref = chatDoc(uid);
+            const known = exists === undefined ? (await ref.get()).exists : exists;
+            const at = stamp();
+            const batch = db.batch();
+            batch.set(ref.collection('messages').doc(), { from: 'user', text, createdAt: at });
+            if (known) batch.update(ref, { lastMessage: preview(text), lastAt: at, lastFrom: 'user', adminUnread: true });
+            else {
+              batch.set(ref, {
+                name: String(name || '').slice(0, 60), identifier: String(identifier || '').slice(0, 120),
+                lastMessage: preview(text), lastAt: at, lastFrom: 'user', adminUnread: true, userUnread: false, createdAt: at,
+              });
+            }
+            await batch.commit();
+          },
+          async sendAsAdmin(uid, text) {
+            const ref = chatDoc(uid);
+            const at = stamp();
+            const batch = db.batch();
+            batch.set(ref.collection('messages').doc(), { from: 'admin', text, createdAt: at });
+            batch.update(ref, { lastMessage: preview(text), lastAt: at, lastFrom: 'admin', userUnread: true, adminUnread: false });
+            await batch.commit();
+          },
+          markRead: (uid, who) => chatDoc(uid).update(who === 'admin' ? { adminUnread: false } : { userUnread: false }),
+          async deleteChat(uid) {
+            for (;;) {
+              const snap = await chatDoc(uid).collection('messages').limit(400).get();
+              if (snap.empty) break;
+              const batch = db.batch();
+              snap.docs.forEach((d) => batch.delete(d.ref));
+              await batch.commit();
+            }
+            await chatDoc(uid).delete();
+          },
+        };
+      })() : null,
+
       /* حساب الزبون (هاتف أو بريد + كلمة سر). يتوفر فقط عند طلب options.auth */
       customer: options.auth ? {
         onChange: (cb) => fb.auth().onAuthStateChanged((u) => cb(u ? { uid: u.uid, email: u.email } : null)),

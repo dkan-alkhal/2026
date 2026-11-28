@@ -15,6 +15,14 @@
 
   const acc = { store: null, ready: false, user: null, redraw: () => {} };
   const ui = { mode: 'signup', busy: false, error: '', identifier: '' };
+  const LABELS = {
+    title: 'إتمام الطلب',
+    note: (signup) => `سلتك محفوظة. ${signup ? 'أنشئ حساباً مرة واحدة' : 'ادخل إلى حسابك'} لتكمل الطلب، وبعدها يبقى حسابك مفتوحاً على هذا الجهاز.`,
+    up: 'أنشئ الحساب وأكمل الطلب',
+    in: 'ادخل وأكمل الطلب',
+    back: ['#/cart', 'رجوع للسلة'],
+  };
+  ui.labels = LABELS;
 
   /* رقم أو بريد -> بريد يقبله Firebase */
   function parseIdentifier(text) {
@@ -122,7 +130,7 @@
         ui.busy = false;
         if (err && err.code === 'auth/email-already-in-use') { ui.mode = 'signin'; ui.error = message(err); acc.redraw(); return; }
         button.disabled = false;
-        button.textContent = signup ? 'أنشئ الحساب وأكمل الطلب' : 'ادخل وأكمل الطلب';
+        button.textContent = signup ? ui.labels.up : ui.labels.in;
         setError(form, message(err));
       }
     },
@@ -132,13 +140,15 @@
     },
 
     /* صفحة إتمام الطلب قبل الدخول */
-    view() {
+    view(opts) {
+      ui.labels = { ...LABELS, ...(opts || {}) };
+      const L = ui.labels;
       const signup = ui.mode === 'signup';
       const tab = (mode, title) => `<button type="button" role="tab" data-action="auth-mode" data-mode="${mode}" aria-selected="${ui.mode === mode}">${title}</button>`;
       return `
         <section class="section wrap page narrow">
-          <h1 tabindex="-1">إتمام الطلب</h1>
-          <p class="notice">سلتك محفوظة. ${signup ? 'أنشئ حساباً مرة واحدة' : 'ادخل إلى حسابك'} لتكمل الطلب، وبعدها يبقى حسابك مفتوحاً على هذا الجهاز.</p>
+          <h1 tabindex="-1">${esc(L.title)}</h1>
+          <p class="notice">${esc(L.note(signup))}</p>
           <div class="authtabs" role="tablist" aria-label="نوع الدخول">
             ${tab('signup', 'حساب جديد')}${tab('signin', 'لدي حساب')}
           </div>
@@ -154,9 +164,9 @@
               ${signup ? `<p class="muted">${MIN_PASSWORD} أحرف أو أرقام على الأقل. تذكّرها لأنها لا تُسترجع تلقائياً.</p>` : ''}
             </div>
             <p class="error" data-error="form" role="alert">${esc(ui.error)}</p>
-            <button type="submit" class="btn btn--accent btn--block btn--lg">${signup ? 'أنشئ الحساب وأكمل الطلب' : 'ادخل وأكمل الطلب'}</button>
+            <button type="submit" class="btn btn--accent btn--block btn--lg">${esc(signup ? L.up : L.in)}</button>
           </form>
-          <p class="actions actions--center"><a class="btn btn--ghost" href="#/cart">رجوع للسلة</a></p>
+          <p class="actions actions--center"><a class="btn btn--ghost" href="${esc(L.back[0])}">${esc(L.back[1])}</a></p>
         </section>`;
     },
   };
